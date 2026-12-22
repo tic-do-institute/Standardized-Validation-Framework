@@ -1,0 +1,122 @@
+# Authoritative dataset & preprocessing manifest for RSOS submission
+# Manuscript: Asymptotic Compression of Regulatory Responsiveness under Information-Metabolic Constraints
+
+datasets:
+  ds003655:
+    role: primary_inferential
+    paradigm: "Visual VWM (Primary)"
+    openneuro_version: "v1.0.2"
+    doi: "10.18112/openneuro.ds003655.v1.0.2"
+    expected_subjects: 156
+    expected_epochs: 18719
+    n_channels: 19
+    epoch_window: "[0.5, 6.0] s (5.5 s)"
+    epoch_tmin: 0.5
+    epoch_tmax: 6.0
+    time_col: "trial_index"
+    derived_csv: "rsos_stage2_tables_outputs/ds003655_locked_master_with_fit_quality.csv"
+    condition_formula: "C(memory_load) + C(manipulation)"
+    preprocessing:
+      resample_hz: 250.0
+      bandpass_hz: [1.0, 45.0]
+      notch_hz: 50.0
+      ica_max_components: 15
+      ica_random_state: 42
+      eog_proxy: "Fp1"
+      average_reference: false
+
+  ds003838:
+    role: secondary_generalization
+    paradigm: "Auditory Digit Span"
+    openneuro_version: "v1.0.6"
+    doi: "10.18112/openneuro.ds003838.v1.0.6"
+    expected_subjects: 65
+    expected_epochs: 7008
+    n_channels: 63
+    epoch_window: "[0.5, 2.5] s (2.0 s)"
+    epoch_tmin: 0.5
+    epoch_tmax: 2.5
+    time_col: "trial_index"
+    derived_csv: "rsos_stage2_tables_outputs/ds003838_locked_master_with_fit_quality.csv"
+    condition_formula: "C(condition)"
+    preprocessing:
+      resample_hz: 250.0
+      bandpass_hz: [1.0, 45.0]
+      notch_hz: 50.0
+      ica_max_components: 20
+      ica_random_state: 42
+      eog_proxy: "Fp1"
+      average_reference: false
+
+  ds005095:
+    role: secondary_generalization
+    paradigm: "Sternberg (3-15)"
+    openneuro_version: "v1.0.2"
+    doi: "10.18112/openneuro.ds005095.v1.0.2"
+    expected_subjects: 48
+    expected_epochs: 9590
+    n_channels: 63
+    epoch_window: "[1.5, 3.5] s (2.0 s)"
+    epoch_tmin: 1.5
+    epoch_tmax: 3.5
+    time_col: "trial_index"
+    derived_csv: "rsos_stage2_tables_outputs/ds005095_locked_master_with_fit_quality.csv"
+    condition_formula: "C(memory_load)"
+    preprocessing:
+      resample_hz: 250.0
+      bandpass_hz: [1.0, 45.0]
+      notch_hz: 50.0
+      ica_max_components: 20
+      ica_random_state: 42
+      eog_proxy: "Fp1"
+      average_reference: false
+
+  ds006040:
+    role: secondary_generalization
+    paradigm: "EEG-fMRI gradCPT"
+    openneuro_version: "v1.0.2"
+    doi: "10.18112/openneuro.ds006040.v1.0.2"
+    expected_subjects: 26
+    expected_runs: 73
+    expected_epochs: 5256
+    n_channels: 63
+    epoch_window: "5.0 s (S245-S155)"
+    epoch_duration_sec: 5.0
+    time_col: "elapsed_time_sec"
+    run_col: "run_norm"
+    derived_csv: "rsos_audit_step11_3_final_outputs/step11_3_01b_ds006040_73run_cropfirst_epochs.csv"
+    condition_formula: null
+    preprocessing:
+      source_derivative: "desc-anc0qrsrm"
+      crop_events: ["S245", "S155"]
+      resample_hz: 250.0
+      bandpass_hz: [1.0, 45.0]
+      notch_hz: 60.0
+      ica_applied: false
+      average_reference: false
+
+  ds008104:
+    role: secondary_generalization
+    paradigm: "Effort Anticipation"
+    openneuro_version: "v1.0.1"
+    doi: "10.18112/openneuro.ds008104.v1.0.1"
+    expected_subjects: 80
+    expected_epochs: 12658
+    n_channels: 64
+    epoch_window: "[-2.0, 0.0] s (2.0 s)"
+    epoch_tmin: -2.0
+    epoch_tmax: 0.0
+    time_col: "trial_index"
+    derived_csv: "rsos_stage2_tables_outputs/ds008104_locked_master_with_fit_quality.csv"
+    condition_formula: "C(effort_load) + C(frustration)"
+    exg_standardized_subjects: ["005", "007", "038", "075", "097", "107", "124"]
+    preprocessing:
+      resample_hz: 250.0
+      bandpass_hz: [1.0, 45.0]
+      notch_hz: 50.0
+      ica_max_components: 20
+      ica_random_state: 42
+      eog_proxy: "Fp1"
+      average_reference: false
+      fdt_sfreq_hz: 4096.0
+      fdt_uv_to_v_scale: 1.0e-6

@@ -1,0 +1,9 @@
+category,specification,n_trials_or_subj,estimate,sd_or_se,ci_low,ci_high,p,extra
+Load_Descriptive,condition_5_digits,2336,0.9184075342465754,0.20141732915224891,,,,full_recall_pct=83.05%
+Load_Descriptive,condition_9_digits,2336,0.45143645357686457,0.2553030186497659,,,,full_recall_pct=3.81%
+Load_Descriptive,condition_13_digits,2336,0.26956006322444676,0.17251244681815733,,,,full_recall_pct=0.04%
+Time_RS_LMM,Time_RSLMM_Unadjusted,7008,,,,,,decision=NC; grad=0.21346
+Time_RS_LMM,Time_RSLMM_LoadAdjusted,7008,0.027422812316635264,0.01104970688383919,0.005765784784586142,0.04907983984868439,0.013073224923203295,decision=Numerically admissible; grad=0.01386
+EEG_Slope_Corr,Behavior_vs_beta_slope,65,0.1297334532117739,0.11953671328671328,,,0.3030050066320438,spearman_p=0.3429
+EEG_Slope_Corr,Behavior_vs_LZC_slope,65,-0.10164500270583743,-0.06066433566433566,,,0.42042896978895083,spearman_p=0.6312
+EEG_Slope_Corr,Behavior_vs_SampEn_slope,65,-0.19332546512073245,-0.15262237762237763,,,0.1228323572959855,spearman_p=0.2249

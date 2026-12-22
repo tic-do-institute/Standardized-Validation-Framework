@@ -1,0 +1,31 @@
+# Authoritative statistical and numerical diagnostic parameters for RSOS submission
+
+random_seeds:
+  bootstrap_ds003655: 20261125
+  bootstrap_ds005095: 20261125
+  bootstrap_ds006040: 20261125
+
+bootstrap:
+  n_resamples: 1000
+
+mixedlm:
+  reml: true
+  optimizers: ["lbfgs", "powell", "nm", "cg"]
+  maxiter: 2000
+  high_precision_optimizers: ["lbfgs", "bfgs", "powell", "nm", "cg"]
+  high_precision_maxiter: 10000
+  fd_eps: 1.0e-5
+  admissibility:
+    max_grad_linf: 0.05
+    max_hess_eig: -1.0e-4
+    min_re_eig: 1.0e-6
+
+quality_filters:
+  mae_percentile: 95.0
+  min_mean_r2: 0.80
+
+regression_tolerances:
+  primary_coef_abs: 2.0e-4
+  primary_se_abs: 2.0e-4
+  secondary_coef_abs: 5.0e-4
+  bootstrap_se_abs: 1.5e-3
