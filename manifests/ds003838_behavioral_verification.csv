@@ -1,0 +1,2 @@
+dataset,n_subjects,n_master_trials,n_matched_beh_tsv,n_partial_acc_exact_1e12,n_NCorrect_recomputed_exact,n_partialScore_recomputed_exact,n_triggerCorrect_lastbit_vs_eeg_marker_exact,verification_status
+ds003838,65,7008,7008,7008,7008,7008,7008,"100.0% exact match across all 65 subjects and 7,008 trials"

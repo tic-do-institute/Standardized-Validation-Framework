@@ -1,0 +1,2 @@
+dataset,n_subjects,nominal_trials_per_subj,nominal_total,actual_total,shortfall_subject,raw_bids_delay_events_sub060,pipeline_dropped_epochs,explanation
+ds003655,156,120,18720,18719,sub-060,119,0,Source OpenNeuro BIDS sub-060_task-VerbalWorkingMemory_events.tsv contains 119 delay-period events.

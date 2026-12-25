@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Shared statistical modeling, numerical profile diagnostics, and data loading utilities
-for the consolidated RSOS analysis pipeline.
+Shared statistical modeling, numerical profile diagnostics, temporal-dependence helpers,
+and data loading utilities for the consolidated RSOS analysis pipeline (v2.1.0-rsos).
 """
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ import json
 import re
 import warnings
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 import pandas as pd
-import statsmodels.api as sm
+from scipy.stats import t as student_t, ttest_1samp
 import statsmodels.formula.api as smf
 from statsmodels.regression.mixed_linear_model import MixedLMParams
 
@@ -50,9 +50,7 @@ def resolve_derived_csv(ds_name: str, ds_cfg: Dict[str, Any], repo_root: Path, d
         if p.exists():
             return p
     searched = "\n  ".join(str(c) for c in candidates)
-    raise FileNotFoundError(
-        f"Derived master CSV for {ds_name} not found. Searched:\n  {searched}"
-    )
+    raise FileNotFoundError(f"Derived master CSV for {ds_name} not found. Searched:\n  {searched}")
 
 
 def load_locked_dataset(ds_name: str, ds_cfg: Dict[str, Any], repo_root: Path, data_root: Path) -> pd.DataFrame:
@@ -145,10 +143,6 @@ def fit_rslmm_audited(
     is_primary: bool = True,
     return_model: bool = False,
 ) -> Dict[str, Any]:
-    """
-    Multi-optimizer REML correlated RS-LMM with L-BFGS polishing and
-    central finite-difference profile gradient/Hessian diagnostics.
-    """
     ml_cfg = an_cfg["mixedlm"]
     reml = bool(ml_cfg["reml"])
     optimizers = list(ml_cfg["optimizers"])
@@ -181,7 +175,6 @@ def fit_rslmm_audited(
             "model_fit": None,
         }
 
-    # Standard L-BFGS polish from best optimizer
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
@@ -233,9 +226,6 @@ def fit_rslmm_high_precision_polish(
     re_formula: str = "~time_z",
     target_term: str = "time_z",
 ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
-    """
-    High-precision multi-start + multi-polish re-optimization (used for ds003655 SampEn condition check).
-    """
     ml_cfg = an_cfg["mixedlm"]
     reml = bool(ml_cfg["reml"])
     init_opts = list(ml_cfg["high_precision_optimizers"])
@@ -299,42 +289,66 @@ def fit_rslmm_high_precision_polish(
 
 
 def compute_conditional_lag1_acf(resid: np.ndarray, group_keys: pd.Series) -> float:
-    """Pooled lag-1 autocorrelation of ordered residuals within each series."""
-    r0_list, r1_list = [], []
+    """
+    Unweighted mean of within-series lag-1 Pearson autocorrelations of conditional residuals
+    (computed separately within each participant for single-session cohorts, or within each run
+    for multi-run cohorts, avoiding cross-series level contamination).
+    """
+    acfs: List[float] = []
     tmp = pd.DataFrame({"r": np.asarray(resid, dtype=float), "g": group_keys.values})
     for _, grp in tmp.groupby("g", sort=False):
-        v = grp["r"].to_numpy()
-        if len(v) >= 2:
-            r0_list.append(v[:-1])
-            r1_list.append(v[1:])
-    if not r0_list:
-        return float("nan")
-    a = np.concatenate(r0_list)
-    b = np.concatenate(r1_list)
-    if np.std(a) == 0 or np.std(b) == 0:
-        return float("nan")
-    return float(np.corrcoef(a, b)[0, 1])
+        v = grp["r"].to_numpy(dtype=float)
+        if len(v) >= 3 and np.std(v[:-1]) > 0.0 and np.std(v[1:]) > 0.0:
+            acfs.append(float(np.corrcoef(v[:-1], v[1:])[0, 1]))
+    return float(np.nanmean(acfs)) if acfs else float("nan")
 
 
-def prais_winsten_prewhiten(
+def prais_winsten_subject_cluster_ar1(
     df: pd.DataFrame,
-    cols: Sequence[str],
+    y_col: str,
+    x_col: str,
     series_key_col: str,
+    subject_col: str,
     rho: float,
-) -> pd.DataFrame:
-    """Apply Prais-Winsten AR(1) pre-whitening within each ordered cluster."""
-    out = df.copy()
+) -> Dict[str, Any]:
+    """
+    Standard Prais-Winsten AR(1) pre-whitening applied separately within each ordered series
+    (transforming BOTH the intercept column and the time predictor by sqrt(1 - rho^2) on row 0
+    and (1 - rho) / (x_t - rho*x_{t-1}) on rows >= 1), solving OLS without an untransformed
+    intercept, then aggregating equally across participants for subject-level inference.
+    """
     w0 = float(np.sqrt(max(1.0 - rho ** 2, 1e-12)))
-    for col in cols:
-        vals = out[col].to_numpy(dtype=float).copy()
-        new_vals = np.empty_like(vals)
-        for _, idx in out.groupby(series_key_col, sort=False).groups.items():
-            pos = np.asarray(idx, dtype=int)
-            arr = vals[pos]
-            tr = np.empty_like(arr)
-            tr[0] = w0 * arr[0]
-            if len(arr) > 1:
-                tr[1:] = arr[1:] - rho * arr[:-1]
-            new_vals[pos] = tr
-        out[col] = new_vals
-    return out
+    series_slopes: Dict[str, List[float]] = {}
+
+    for _, grp in df.groupby(series_key_col, sort=False):
+        y = grp[y_col].to_numpy(dtype=float)
+        x = grp[x_col].to_numpy(dtype=float)
+        if len(y) < 3:
+            continue
+        X = np.column_stack([np.ones(len(y), dtype=float), x])
+        y_pw = np.empty_like(y)
+        X_pw = np.empty_like(X)
+        y_pw[0] = w0 * y[0]
+        X_pw[0, :] = w0 * X[0, :]
+        y_pw[1:] = y[1:] - rho * y[:-1]
+        X_pw[1:, :] = X[1:, :] - rho * X[:-1, :]
+        beta_hat, _, _, _ = np.linalg.lstsq(X_pw, y_pw, rcond=None)
+        subj = str(grp[subject_col].iloc[0])
+        series_slopes.setdefault(subj, []).append(float(beta_hat[1]))
+
+    subj_vals = np.array([float(np.mean(series_slopes[s])) for s in sorted(series_slopes)], dtype=float)
+    n_subj = len(subj_vals)
+    mean_c = float(np.mean(subj_vals))
+    se_c = float(np.std(subj_vals, ddof=1) / np.sqrt(n_subj))
+    t_crit = float(student_t.ppf(0.975, df=n_subj - 1))
+    _, p_val = ttest_1samp(subj_vals, 0.0)
+    return {
+        "n_subjects": n_subj,
+        "coef": mean_c,
+        "se": se_c,
+        "ci_low": float(mean_c - t_crit * se_c),
+        "ci_high": float(mean_c + t_crit * se_c),
+        "p": float(p_val),
+        "rho_used": float(rho),
+        "decision": "Prais-Winsten_AR1",
+    }

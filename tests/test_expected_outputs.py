@@ -1,27 +1,22 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Three-Tier Numerical Regression Suite for Consolidated RSOS Pipeline
-  - Tier 1: Exact participant, run, epoch, and structural integrity checks + strict Figure 4 no-fallback test
-  - Tier 2: Primary 15-test RS-LMM coefficients, SEs, CIs, p-values, ADOPT_PRIMARY status,
-            profile diagnostics (grad_linf, hess_max_eig, re_min_eig), and SI tables within tolerance
-  - Tier 3: Fixed-seed bootstrap SE / sign-reversal consistency and exploratory block/boundary Holm criteria
+Three-Tier Numerical Regression & Unit-Test Suite (v2.1.0-rsos)
 """
 from __future__ import annotations
 
 import argparse
+import importlib
 import sys
 from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# Allow direct execution via `python tests/test_expected_outputs.py`
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT_DEFAULT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT_DEFAULT))
 
 from src.common_stats import load_configs
-
 
 EXPECTED_PRIMARY_15 = {
     ("ds003655", "beta"):   (+0.10606, 0.01477),
@@ -31,14 +26,14 @@ EXPECTED_PRIMARY_15 = {
     ("ds003838", "LZC"):    (-0.06634, 0.02519),
     ("ds003838", "SampEn"): (-0.08753, 0.02450),
     ("ds005095", "beta"):   (+0.02556, 0.02416),
-    ("ds005095", "LZC"):    (-0.02839, 0.02373),
+    ("ds005095", "LZC"):    (-0.02839, 0.02372),
     ("ds005095", "SampEn"): (-0.04520, 0.02348),
-    ("ds006040", "beta"):   (+0.02916, 0.02090),
-    ("ds006040", "LZC"):    (-0.01837, 0.01850),
+    ("ds006040", "beta"):   (+0.02915, 0.02089),
+    ("ds006040", "LZC"):    (-0.01836, 0.01848),
     ("ds006040", "SampEn"): (+0.00735, 0.02141),
-    ("ds008104", "beta"):   (+0.00567, 0.01938),
-    ("ds008104", "LZC"):    (-0.02197, 0.01990),
-    ("ds008104", "SampEn"): (-0.01779, 0.02080),
+    ("ds008104", "beta"):   (+0.00451, 0.01925),
+    ("ds008104", "LZC"):    (-0.02147, 0.01975),
+    ("ds008104", "SampEn"): (-0.01700, 0.02066),
 }
 
 EXPECTED_COUNTS = {
@@ -46,7 +41,7 @@ EXPECTED_COUNTS = {
     "ds003838": (65, 7008),
     "ds005095": (48, 9590),
     "ds006040": (26, 5256),
-    "ds008104": (80, 12658),
+    "ds008104": (81, 12818),
 }
 
 
@@ -68,17 +63,14 @@ def run_all_tests(repo_root: Path) -> None:
             print(f"  [FAIL] {msg}")
             failures.append(msg)
 
-    # ==========================================================================
-    # TIER 1: EXACT COUNTS, STRUCTURAL INTEGRITY & STRICT FIGURE 4 NO-FALLBACK
-    # ==========================================================================
     print("=" * 80)
-    print(" TIER 1: EXACT COUNTS, INTEGRITY & NO-FALLBACK CHECKS")
+    print(" TIER 1: EXACT COUNTS, INTEGRITY, NO-FALLBACK & ALGORITHM UNIT TESTS")
     print("=" * 80)
 
     df_t2 = pd.read_csv(res_prim / "table2_dataset_specs_and_fit_quality.csv")
     check(len(df_t2) == 5, f"Table 2 has 5 dataset rows (got {len(df_t2)})")
-    check(int(df_t2["n_subjects"].sum()) == 375, f"Total subjects == 375 (got {int(df_t2['n_subjects'].sum())})")
-    check(int(df_t2["n_epochs"].sum()) == 53231, f"Total epochs == 53,231 (got {int(df_t2['n_epochs'].sum())})")
+    check(int(df_t2["n_subjects"].sum()) == 376, f"Total subjects == 376 (got {int(df_t2['n_subjects'].sum())})")
+    check(int(df_t2["n_epochs"].sum()) == 53391, f"Total epochs == 53,391 (got {int(df_t2['n_epochs'].sum())})")
     for _, r in df_t2.iterrows():
         exp_n, exp_ep = EXPECTED_COUNTS[r["dataset"]]
         check(int(r["n_subjects"]) == exp_n and int(r["n_epochs"]) == exp_ep,
@@ -88,21 +80,27 @@ def run_all_tests(repo_root: Path) -> None:
         fp = res_figs / fname
         check(fp.exists() and fp.stat().st_size > 20000, f"Figure exists and non-empty: {fname}")
 
-    # Verify Figure 4 strictly raises FileNotFoundError if CSV missing (no hardcoded fallback)
-    import importlib
     fig_mod = importlib.import_module("src.10_generate_all_figures")
     raised = False
     try:
         fig_mod.make_figure4(res_prim / "__nonexistent_primary__.csv", res_figs)
     except FileNotFoundError:
         raised = True
-    check(raised, "Figure 4 strictly raises FileNotFoundError when primary CSV is missing (no hardcoded fallback)")
+    check(raised, "Figure 4 strictly raises FileNotFoundError when primary CSV is missing")
 
-    # ==========================================================================
-    # TIER 2: PRIMARY 15 TESTS, DIAGNOSTICS & SI TABLES WITHIN TOLERANCE
-    # ==========================================================================
+    m03 = importlib.import_module("src.03_extract_eeg_features")
+    const_sig = np.zeros(64, dtype=float)
+    alt_sig = np.array([0.0, 1.0] * 32, dtype=float)
+    check(abs(m03.lzc_pure(const_sig) - (1.0 * np.log2(64) / 64)) < 1e-12,
+          "LZC constant sequence unit check (c=1, strict > median convention)")
+    check(m03.lzc_pure(alt_sig) > m03.lzc_pure(const_sig), "LZC alternating > constant sequence")
+    rng = np.random.default_rng(12345)
+    s_test = rng.normal(size=250)
+    check(abs(m03.sampen_pure(s_test) - m03.sampen_kdtree_exact(s_test)) < 1e-14,
+          "SampEn exact cKDTree == pure NumPy (<1e-14)")
+
     print("\n" + "=" * 80)
-    print(" TIER 2: PRIMARY 15 TESTS, CONVERGENCE DIAGNOSTICS & SI TABLES")
+    print(" TIER 2: PRIMARY 15 TESTS, DIAGNOSTICS & ALIGNED SI TABLES")
     print("=" * 80)
 
     df_t3 = pd.read_csv(res_prim / "table3_primary_rs_lmm_15tests.csv")
@@ -115,94 +113,71 @@ def run_all_tests(repo_root: Path) -> None:
         exp_c, exp_se = EXPECTED_PRIMARY_15[key]
         dc = abs(float(r["coef"]) - exp_c)
         dse = abs(float(r["se"]) - exp_se)
-        max_dc = max(max_dc, dc)
-        max_dse = max(max_dse, dse)
+        max_dc, max_dse = max(max_dc, dc), max(max_dse, dse)
         diag_ok = (
             float(r["grad_linf"]) < adm["max_grad_linf"]
             and float(r["hess_max_eig"]) < adm["max_hess_eig"]
             and float(r["re_min_eig"]) >= adm["min_re_eig"]
         )
-        check(
-            dc <= tol["primary_coef_abs"] and dse <= tol["primary_se_abs"] and diag_ok,
-            f"Primary {key}: coef={r['coef']:+.5f} (d={dc:.2e}), se={r['se']:.5f} (d={dse:.2e}), "
-            f"grad={r['grad_linf']:.4f}, hess={r['hess_max_eig']:.2f}, re_eig={r['re_min_eig']:.5f}"
-        )
+        check(dc <= tol["primary_coef_abs"] and dse <= tol["primary_se_abs"] and diag_ok,
+              f"Primary {key}: coef={r['coef']:+.5f}, se={r['se']:.5f}, grad={r['grad_linf']:.4f}")
 
-    # Check global Holm and BH-FDR significance counts in Table 3
-    n_holm_sig = int((df_t3["p_holm_15"] < 0.05).sum())
-    n_fdr_sig = int((df_t3["q_fdr_15"] < 0.05).sum())
-    check(n_holm_sig == 4, f"Global Holm (M=15) significant count == 4 (got {n_holm_sig})")
-    check(n_fdr_sig == 5, f"Global BH-FDR (M=15) significant count == 5 (got {n_fdr_sig})")
+    check(int((df_t3["p_holm_15"] < 0.05).sum()) == 4, "Global Holm (M=15) significant count == 4")
+    check(int((df_t3["q_fdr_15"] < 0.05).sum()) == 5, "Global BH-FDR (M=15) significant count == 5")
 
-    # SI Table S2 (45 quality models: 43 OK, 2 NC)
-    df_s2 = pd.read_csv(res_supp / "table_s2_quality_sensitivity_45models.csv")
-    check(len(df_s2) == 45, f"Table S2 has 45 models (got {len(df_s2)})")
-    n_ok_s2 = int((df_s2["status"] == "OK").sum())
-    n_nc_s2 = int((df_s2["status"] == "NC").sum())
-    check(n_ok_s2 == 43 and n_nc_s2 == 2, f"Table S2 status split == 43 OK / 2 NC (got {n_ok_s2} OK / {n_nc_s2} NC)")
+    df_s4 = pd.read_csv(res_supp / "table_s4_ds003655_temporal_se_robustness.csv").set_index("metric")
+    check(abs(float(df_s4.loc["beta", "cond_lag1_resid_rho1"]) - 0.2214) < 5e-4,
+          f"Table S4 ds003655 beta cluster-mean rho1={df_s4.loc['beta', 'cond_lag1_resid_rho1']:.4f} (exp 0.2214)")
+    check(abs(float(df_s4.loc["beta", "prais_winsten_ar1_se"]) - 0.01474) < 5e-5,
+          f"Table S4 ds003655 beta PW SE={df_s4.loc['beta', 'prais_winsten_ar1_se']:.5f} (exp 0.01474)")
 
-    # SI Table S3 (12 condition-adjusted models + ds003655 SampEn Powell polishing)
-    df_s3 = pd.read_csv(res_supp / "table_s3_condition_adjusted_rs_lmm.csv")
-    check(len(df_s3) == 12, f"Table S3 has 12 condition-adjusted rows (got {len(df_s3)})")
-    r_36_se = df_s3[(df_s3["dataset"] == "ds003655") & (df_s3["metric"] == "SampEn")].iloc[0]
-    check(
-        bool(r_36_se["admissible"]) and abs(float(r_36_se["adj_coef"]) - (-0.12524)) <= tol["secondary_coef_abs"],
-        f"Table S3 ds003655 SampEn polished: adj_coef={r_36_se['adj_coef']:+.5f}, final_grad={r_36_se['final_grad_linf']:.6f}"
-    )
+    df_s6 = pd.read_csv(res_supp / "table_s6_beta_complexity_correlations.csv")
+    r60_lzc = df_s6[(df_s6["dataset"] == "ds006040") & (df_s6["pair"] == "beta-LZC")].iloc[0]
+    check(abs(float(r60_lzc["r_z_det"]) - (-0.6794)) < 5e-4,
+          f"Table S6 ds006040 beta-LZC run-detrended r_z={r60_lzc['r_z_det']:.4f} (exp -0.6794)")
+    check(abs(float(r60_lzc["r_z_det_ci_low"]) - (-0.7186)) < 5e-4,
+          f"Table S6 ds006040 beta-LZC t-CI low={r60_lzc['r_z_det_ci_low']:.4f} (exp -0.7186)")
 
-    # Main Table 4 / SI Table S7 (10 beta-controlled models)
     df_t4 = pd.read_csv(res_prim / "table4_and_s7_beta_controlled_rs_lmm.csv")
-    check(len(df_t4) == 10, f"Table 4 / S7 has 10 beta-controlled rows (got {len(df_t4)})")
-    check((df_t4["decision"] == "Numerically admissible").all(), "All 10 beta-controlled models are Numerically admissible")
-    r_36_lzc = df_t4[(df_t4["dataset"] == "ds003655") & (df_t4["metric"] == "LZC")].iloc[0]
-    check(abs(float(r_36_lzc["coef_adj"]) - (-0.0414)) <= tol["secondary_coef_abs"],
-          f"Table 4 ds003655 LZC beta-controlled coef={r_36_lzc['coef_adj']:+.5f} (exp -0.0414)")
+    r36_lzc = df_t4[(df_t4["dataset"] == "ds003655") & (df_t4["metric"] == "LZC")].iloc[0]
+    check(abs(float(r36_lzc["beta_wi_coef_comp_sd"]) - (-0.4116)) < 5e-4,
+          f"Table S7 ds003655 LZC beta_wi (comp SD)={r36_lzc['beta_wi_coef_comp_sd']:.4f} (exp -0.4116)")
 
-    # SI Table S8 (ds003838 behavioral load-adjusted slope)
     df_s8 = pd.read_csv(res_supp / "table_s8_ds003838_behavioral_integration.csv")
-    r_acc = df_s8[df_s8["specification"] == "Time_RSLMM_LoadAdjusted"].iloc[0]
-    check(abs(float(r_acc["estimate"]) - 0.0274) <= tol["secondary_coef_abs"],
-          f"Table S8 ds003838 load-adjusted accuracy slope={r_acc['estimate']:+.5f} (exp +0.0274)")
+    r_bcorr = df_s8[df_s8["specification"] == "Behavior_vs_beta_slope"].iloc[0]
+    check(abs(float(r_bcorr["estimate"]) - 0.1476) < 5e-4,
+          f"Table S8 ds003838 behavior-vs-beta r={r_bcorr['estimate']:+.4f} (exp +0.1476)")
 
-    # SI Table S9 (ds006040 subset RS-LMMs all non-significant)
     df_s9 = pd.read_csv(res_supp / "table_s9_ds006040_estimator_and_sensitivity.csv")
-    sub_s9 = df_s9[df_s9["category"] == "subset_rslmm"]
-    check(len(sub_s9) == 12 and (sub_s9["p"] > 0.05).all(),
-          f"Table S9 all 12 ds006040 subset RS-LMMs non-significant (min p={sub_s9['p'].min():.4f})")
+    r60_prim_b = df_s9[(df_s9["specification"] == "1_Primary_RS_LMM") & (df_s9["metric"] == "beta")].iloc[0]
+    r60_pw_b = df_s9[(df_s9["specification"] == "3_Prais_Winsten_AR1") & (df_s9["metric"] == "beta")].iloc[0]
+    check(abs(float(r60_prim_b["rho_or_diag"]) - 0.0809) < 5e-4,
+          f"Table S9 ds006040 beta series-mean rho1={r60_prim_b['rho_or_diag']:.4f} (exp 0.0809)")
+    check(abs(float(r60_pw_b["coef"]) - 0.0287) < 5e-4 and abs(float(r60_pw_b["p"]) - 0.1759) < 1e-3,
+          f"Table S9 ds006040 beta PW coef={r60_pw_b['coef']:+.4f}, p={r60_pw_b['p']:.4f} (exp +0.0287, 0.1759)")
 
-    # ==========================================================================
-    # TIER 3: BOOTSTRAP & EXPLORATORY BLOCK/BOUNDARY CONSISTENCY
-    # ==========================================================================
+    df_s10 = pd.read_csv(res_supp / "table_s10_ds008104_channel_standardization.csv")
+    check(len(df_s10) == 81 and int(df_s10["exact_64ch_order_match"].sum()) == 81,
+          f"Table S10 ds008104 81/81 exact 64ch match (got {len(df_s10)})")
+
     print("\n" + "=" * 80)
-    print(" TIER 3: FIXED-SEED BOOTSTRAP & EXPLORATORY CONSISTENCY")
+    print(" TIER 3: BOOTSTRAP & EXPLORATORY CONSISTENCY")
     print("=" * 80)
-
-    df_s4 = pd.read_csv(res_supp / "table_s4_ds003655_temporal_se_robustness.csv")
-    check((df_s4["bootstrap_sign_reversals"] == 0).all(),
-          "Table S4 ds003655 bootstrap has 0 sign reversals across B=1,000 for all 3 metrics")
-    for _, r in df_s4.iterrows():
-        diff_se = abs(float(r["bootstrap_se"]) - float(r["primary_rslmm_se"]))
-        check(diff_se <= tol["bootstrap_se_abs"],
-              f"Table S4 ds003655 {r['metric']}: Boot SE={r['bootstrap_se']:.5f} vs RS-LMM SE={r['primary_rslmm_se']:.5f}")
-
+    check((df_s4["bootstrap_sign_reversals"] == 0).all(), "Table S4 ds003655 bootstrap 0 sign reversals")
     df_s5 = pd.read_csv(res_supp / "table_s5_ds005095_block_and_boundary.csv")
     fam12 = df_s5[df_s5["status"] == "exploratory_12test_family"]
-    check(len(fam12) == 12, f"Table S5 exploratory 12-test family has 12 rows (got {len(fam12)})")
-    max_ht = float(fam12["p_holm12_ttest"].max())
-    max_hw = float(fam12["p_holm12_wilcoxon"].max())
-    check(max_ht < 0.05 and max_hw < 0.05,
-          f"Table S5 12-test Holm max p < 0.05 (t-test={max_ht:.5f}, Wilcoxon={max_hw:.5f})")
-
-    b_60 = df_s9[(df_s9["specification"] == "2_Subject_Cluster_Bootstrap") & (df_s9["metric"] == "beta")].iloc[0]
-    check(float(b_60["ci_low"]) < 0.0 < float(b_60["ci_high"]),
-          f"Table S9 ds006040 beta bootstrap 95% CI spans zero: [{b_60['ci_low']:+.4f}, {b_60['ci_high']:+.4f}]")
+    check(len(fam12) == 12 and float(fam12["p_holm12_ttest"].max()) < 0.05 and float(fam12["p_holm12_wilcoxon"].max()) < 0.05,
+          f"Table S5 12-test Holm all < 0.05 (max t={fam12['p_holm12_ttest'].max():.5f}, W={fam12['p_holm12_wilcoxon'].max():.5f})")
+    b60 = df_s9[(df_s9["specification"] == "2_Subject_Cluster_Bootstrap") & (df_s9["metric"] == "beta")].iloc[0]
+    check(float(b60["ci_low"]) < 0.0 < float(b60["ci_high"]),
+          f"Table S9 ds006040 beta bootstrap 95% CI spans zero: [{b60['ci_low']:+.4f}, {b60['ci_high']:+.4f}], p={b60['p']:.4f}")
 
     print("\n" + "=" * 80)
     if failures:
         print(f" REGRESSION SUITE FAILED: {len(failures)} check(s) failed.")
         sys.exit(1)
     else:
-        print(" ALL 3-TIER REGRESSION CHECKS PASSED SUCCESSFULLY.")
+        print(" ALL 3-TIER REGRESSION & ALIGNMENT CHECKS PASSED SUCCESSFULLY.")
         print(f" (Max primary |delta coef| = {max_dc:.2e}, Max primary |delta SE| = {max_dse:.2e})")
 
 

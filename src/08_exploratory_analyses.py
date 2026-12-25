@@ -1,12 +1,15 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Module 08: Exploratory & Post Hoc Covariation / Behavioral Analyses
+Module 08: Exploratory & Post Hoc Covariation / Behavioral Analyses (v2.1.0-rsos)
   - SI Table S5: ds005095 exploratory within-block progression, edge-trimmed sensitivity,
-                 boundary-associated reversals (raw & load-residualized), and 12-test Holm correction
-  - Main Table 4 & SI Tables S6-S7: Within-subject (raw/detrended Fisher-z) & between-subject
-                 beta-complexity correlations and Mundlak beta-controlled RS-LMMs (10 models)
-  - SI Table S8: ds003838 behavioral load descriptives, time-on-task RS-LMM, and EEG slope correlations
+                 boundary-associated reversals (raw & load-residualized), and 12-test Holm correction.
+  - Main Table 4 & SI Tables S6-S7:
+      * Within-subject correlations (raw & linearly detrended; run-wise detrending concatenated
+        within participant for multi-run ds006040) with exact Student-t (df=N-1) Fisher-z 95% CIs.
+      * Mundlak beta-controlled RS-LMMs exporting BOTH global-SD and component-SD beta coefficients.
+  - SI Table S8: ds003838 behavioral load descriptives, time-on-task RS-LMM, and exploratory
+                 participant-wise z-scored OLS time-slope correlations on original trial_index.
 """
 from __future__ import annotations
 
@@ -16,7 +19,7 @@ from typing import Any, Dict, List
 
 import numpy as np
 import pandas as pd
-from scipy.stats import pearsonr, spearmanr, ttest_1samp, wilcoxon
+from scipy.stats import pearsonr, spearmanr, t as student_t, ttest_1samp, wilcoxon
 import statsmodels.formula.api as smf
 from statsmodels.stats.multitest import multipletests
 
@@ -50,7 +53,6 @@ def run_ds005095_block_and_boundary(df: pd.DataFrame, an_cfg: Dict[str, Any]) ->
         m_load = smf.ols("yz ~ C(memory_load)", data=work).fit()
         work["yz_load_resid"] = m_load.resid
 
-        # 1. Within-block load- and block-adjusted RS-LMM
         wb_res = fit_rslmm_audited(
             work, formula="yz ~ wb_time_z + C(memory_load) + C(block_id)",
             an_cfg=an_cfg, group_col="subject", re_formula="~wb_time_z",
@@ -66,7 +68,6 @@ def run_ds005095_block_and_boundary(df: pd.DataFrame, an_cfg: Dict[str, Any]) ->
             "status": "converged exploratory model" if wb_res["admissible"] else "NC",
         })
 
-        # 2. Subject-level within-block slopes: Full block & Edge-trimmed (drop first/last 3 trials)
         for tag, sub_df in [
             ("Subj_WithinBlock_Full", work),
             ("Subj_WithinBlock_EdgeTrim3", work[~work["is_blk_edge3"]]),
@@ -94,7 +95,6 @@ def run_ds005095_block_and_boundary(df: pd.DataFrame, an_cfg: Dict[str, Any]) ->
                 "status": "exploratory_12test_family",
             })
 
-        # 3. Boundary-associated reversal: Next block first 5 MINUS Prev block last 5 (Raw & Load-residualized)
         for r_tag, ycol in [
             ("Boundary_Reversal_Raw", "yz"),
             ("Boundary_Reversal_LoadResid", "yz_load_resid"),
@@ -152,11 +152,12 @@ def run_beta_complexity_and_mundlak(
         work["beta_z"] = zscore_series(work["spectral_exponent"])
         work["beta_bw"] = work.groupby("subject")["beta_z"].transform("mean")
         work["beta_wi"] = work["beta_z"] - work["beta_bw"]
+        sd_beta_wi = float(work["beta_wi"].std(ddof=1))
+        sd_beta_bw = float(work["beta_bw"].std(ddof=1))
 
         subj_means = work.groupby("subject", as_index=False)[["spectral_exponent", "lzc", "sampen"]].mean()
 
         for m_label, m_col in [("LZC", "lzc"), ("SampEn", "sampen")]:
-            # Within-subject correlations (raw & linearly detrended)
             z_raw, z_det, weights = [], [], []
             for _, sg in work.groupby("subject"):
                 n_i = len(sg)
@@ -164,10 +165,23 @@ def run_beta_complexity_and_mundlak(
                     continue
                 b_v = sg["spectral_exponent"].to_numpy(dtype=float)
                 y_v = sg[m_col].to_numpy(dtype=float)
-                t_v = sg[time_col].to_numpy(dtype=float)
                 r_raw = float(np.corrcoef(b_v, y_v)[0, 1])
-                b_res = b_v - np.polyval(np.polyfit(t_v, b_v, 1), t_v)
-                y_res = y_v - np.polyval(np.polyfit(t_v, y_v, 1), t_v)
+
+                if ds_name == "ds006040":
+                    b_res_parts, y_res_parts = [], []
+                    for _, rg in sg.groupby("run_norm", sort=False):
+                        t_r = rg[time_col].to_numpy(dtype=float)
+                        b_r = rg["spectral_exponent"].to_numpy(dtype=float)
+                        y_r = rg[m_col].to_numpy(dtype=float)
+                        b_res_parts.append(b_r - np.polyval(np.polyfit(t_r, b_r, 1), t_r))
+                        y_res_parts.append(y_r - np.polyval(np.polyfit(t_r, y_r, 1), t_r))
+                    b_res = np.concatenate(b_res_parts)
+                    y_res = np.concatenate(y_res_parts)
+                else:
+                    t_v = sg[time_col].to_numpy(dtype=float)
+                    b_res = b_v - np.polyval(np.polyfit(t_v, b_v, 1), t_v)
+                    y_res = y_v - np.polyval(np.polyfit(t_v, y_v, 1), t_v)
+
                 r_det = float(np.corrcoef(b_res, y_res)[0, 1])
                 z_raw.append(np.arctanh(np.clip(r_raw, -0.999999, 0.999999)))
                 z_det.append(np.arctanh(np.clip(r_det, -0.999999, 0.999999)))
@@ -176,10 +190,12 @@ def run_beta_complexity_and_mundlak(
             z_raw_a = np.asarray(z_raw, dtype=float)
             z_det_a = np.asarray(z_det, dtype=float)
             w_a = np.asarray(weights, dtype=float)
+            n_s = len(z_det_a)
 
             mz_raw = float(np.mean(z_raw_a))
             mz_det = float(np.mean(z_det_a))
-            se_det = float(np.std(z_det_a, ddof=1) / np.sqrt(len(z_det_a)))
+            se_det = float(np.std(z_det_a, ddof=1) / np.sqrt(n_s))
+            t_crit = float(student_t.ppf(0.975, df=n_s - 1))
             mz_det_w = float(np.sum(w_a * z_det_a) / np.sum(w_a))
 
             r_bw, p_bw = pearsonr(subj_means["spectral_exponent"], subj_means[m_col])
@@ -187,16 +203,15 @@ def run_beta_complexity_and_mundlak(
 
             r_z_det_val = float(np.tanh(mz_det))
             corr_rows.append({
-                "dataset": ds_name, "pair": f"beta-{m_label}", "n_subjects": len(z_det_a),
+                "dataset": ds_name, "pair": f"beta-{m_label}", "n_subjects": n_s,
                 "r_z_raw": float(np.tanh(mz_raw)),
                 "r_z_det": r_z_det_val,
-                "r_z_det_ci_low": float(np.tanh(mz_det - 1.96 * se_det)),
-                "r_z_det_ci_high": float(np.tanh(mz_det + 1.96 * se_det)),
+                "r_z_det_ci_low": float(np.tanh(mz_det - t_crit * se_det)),
+                "r_z_det_ci_high": float(np.tanh(mz_det + t_crit * se_det)),
                 "r_z_det_weighted": float(np.tanh(mz_det_w)),
                 "r_bw": float(r_bw), "p_bw": float(p_bw), "rho_bw": float(rho_bw),
             })
 
-            # Unadjusted vs Mundlak beta-controlled RS-LMM
             work["yz"] = zscore_series(work[m_col])
             unadj = fit_rslmm_audited(
                 work, formula=f"yz ~ time_z{rhs_extra}", an_cfg=an_cfg,
@@ -208,6 +223,8 @@ def run_beta_complexity_and_mundlak(
                 is_primary=False, return_model=True,
             )
             mf_adj = adj["model_fit"]
+            b_wi_raw = float(mf_adj.params["beta_wi"])
+            b_bw_raw = float(mf_adj.params["beta_bw"])
             att_pct = (
                 float(100.0 * (1.0 - adj["coef"] / unadj["coef"]))
                 if abs(unadj["coef"]) > 0.015 and np.sign(adj["coef"]) == np.sign(unadj["coef"])
@@ -219,8 +236,10 @@ def run_beta_complexity_and_mundlak(
                 "coef_unadj": unadj["coef"], "coef_adj": adj["coef"],
                 "se_adj": adj["se"], "ci_low": adj["ci_low"], "ci_high": adj["ci_high"],
                 "p_adj": adj["p"],
-                "beta_wi_coef": float(mf_adj.params["beta_wi"]),
-                "beta_bw_coef": float(mf_adj.params["beta_bw"]),
+                "beta_wi_coef_comp_sd": float(b_wi_raw * sd_beta_wi),
+                "beta_bw_coef_comp_sd": float(b_bw_raw * sd_beta_bw),
+                "beta_wi_coef_global_sd": b_wi_raw,
+                "beta_bw_coef_global_sd": b_bw_raw,
                 "stat_attenuation_pct": att_pct,
                 "decision": adj["decision"],
             })
@@ -238,7 +257,6 @@ def run_ds003838_behavioral(df: pd.DataFrame, an_cfg: Dict[str, Any]) -> pd.Data
     work["acc_z"] = zscore_series(work["normalized_accuracy"])
 
     rows = []
-    # Load descriptives
     for cond_val in sorted(work["condition"].unique()):
         sg = work[work["condition"] == cond_val]
         acc = sg["normalized_accuracy"].to_numpy(dtype=float)
@@ -252,7 +270,6 @@ def run_ds003838_behavioral(df: pd.DataFrame, an_cfg: Dict[str, Any]) -> pd.Data
             "extra": f"full_recall_pct={100.0 * np.mean(acc >= 1.0 - 1e-12):.2f}%",
         })
 
-    # Unadjusted and Load-adjusted RS-LMM
     for tag, fml in [("Time_RSLMM_Unadjusted", "acc_z ~ time_z"),
                      ("Time_RSLMM_LoadAdjusted", "acc_z ~ time_z + C(condition)")]:
         res = fit_rslmm_audited(
@@ -270,16 +287,19 @@ def run_ds003838_behavioral(df: pd.DataFrame, an_cfg: Dict[str, Any]) -> pd.Data
             "extra": f"decision={res['decision']}; grad={res['grad_linf']:.5f}",
         })
 
-    # Subject-level behavior vs EEG time-slope correlations
+    def _within_z(v: np.ndarray) -> np.ndarray:
+        sd = float(np.std(v, ddof=1))
+        return (v - float(np.mean(v))) / sd if sd > 0.0 else np.zeros_like(v)
+
     slp_records = []
     for s_id, sg in work.groupby("subject"):
-        tz = sg["time_z"].to_numpy(dtype=float)
+        t_orig = sg["trial_index"].to_numpy(dtype=float)
         slp_records.append({
             "subject": s_id,
-            "acc_slope": float(np.polyfit(tz, sg["acc_z"].to_numpy(dtype=float), 1)[0]),
-            "beta_slope": float(np.polyfit(tz, sg["spectral_exponent"].to_numpy(dtype=float), 1)[0]),
-            "lzc_slope": float(np.polyfit(tz, sg["lzc"].to_numpy(dtype=float), 1)[0]),
-            "sampen_slope": float(np.polyfit(tz, sg["sampen"].to_numpy(dtype=float), 1)[0]),
+            "acc_slope": float(np.polyfit(t_orig, _within_z(sg["normalized_accuracy"].to_numpy(dtype=float)), 1)[0]),
+            "beta_slope": float(np.polyfit(t_orig, _within_z(sg["spectral_exponent"].to_numpy(dtype=float)), 1)[0]),
+            "lzc_slope": float(np.polyfit(t_orig, _within_z(sg["lzc"].to_numpy(dtype=float)), 1)[0]),
+            "sampen_slope": float(np.polyfit(t_orig, _within_z(sg["sampen"].to_numpy(dtype=float)), 1)[0]),
         })
     df_slp = pd.DataFrame(slp_records)
     for m_label, scol in [("beta", "beta_slope"), ("LZC", "lzc_slope"), ("SampEn", "sampen_slope")]:

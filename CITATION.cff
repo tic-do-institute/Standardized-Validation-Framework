@@ -1,11 +1,20 @@
 cff-version: 1.2.0
-message: "If you use this reproducibility pipeline or derived feature tables, please cite this repository and the accompanying manuscript."
-title: "Standardized Validation Framework: Reproducibility Pipeline for Asymptotic Compression of Regulatory Responsiveness under Information-Metabolic Constraints"
+message: "If you use this reproducibility pipeline or derived feature tables, please cite it as below."
 type: software
+title: "Standardized Validation Framework: Reproducibility Pipeline for Asymptotic Compression of Regulatory Responsiveness under Information-Metabolic Constraints"
+version: "v2.1.0-rsos"
+date-released: "2026-12-25"
+license: MIT
+repository-code: "https://github.com/tic-do-institute/Standardized-Validation-Framework"
 authors:
   - family-names: "Shiga"
     given-names: "Takafumi"
-    orcid: "[https://orcid.org/0009-0005-9912-9959](https://orcid.org/0009-0005-9912-9959)"
-    affiliation: "TIC-DO Institute, Tokyo, Japan"
-repository-code: "[https://github.com/tic-do-institute/Standardized-Validation-Framework](https://github.com/tic-do-institute/Standardized-Validation-Framework)"
-license: MIT
+    affiliation: "TIC-DO Institute, Minato-ku, Tokyo 107-0052, Japan"
+    orcid: "https://orcid.org/0009-0005-9912-9959"
+keywords:
+  - regulatory responsiveness
+  - asymptotic compression
+  - Restricted Efficiency Regime
+  - EEG
+  - reproducibility
+  - linear mixed-effects models

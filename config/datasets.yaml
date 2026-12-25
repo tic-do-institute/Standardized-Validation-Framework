@@ -100,8 +100,8 @@ datasets:
     paradigm: "Effort Anticipation"
     openneuro_version: "v1.0.1"
     doi: "10.18112/openneuro.ds008104.v1.0.1"
-    expected_subjects: 80
-    expected_epochs: 12658
+    expected_subjects: 81
+    expected_epochs: 12818
     n_channels: 64
     epoch_window: "[-2.0, 0.0] s (2.0 s)"
     epoch_tmin: -2.0

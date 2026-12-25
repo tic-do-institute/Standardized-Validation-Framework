@@ -35,7 +35,7 @@ Standardized-Validation-Framework/
 │   ├── 07_temporal_robustness.py
 │   ├── 08_exploratory_analyses.py
 │   └── 10_generate_all_figures.py
-├── derived_data/        # 5 locked epoch-level feature CSVs (375 participants, 53,231 epochs)
+├── derived_data/        # 5 locked epoch-level feature CSVs (376 participants, 53,391 epochs)
 ├── manifests/           # OpenNeuro versions, DOIs, inclusion/channel/SHA-256 manifests
 ├── results/
 │   ├── primary/         # Main Tables 2-4 CSVs
@@ -85,7 +85,7 @@ python tests/test_raw_and_features.py --bids-root /path/to/Openneuro --data-root
 | `ds003838` | `v1.0.6` | Auditory Digit Span | 65 | 7,008 | 63 | `[0.5, 2.5] s` (2.0 s) |
 | `ds005095` | `v1.0.2` | Sternberg (3-15) | 48 | 9,590 | 63 | `[1.5, 3.5] s` (2.0 s) |
 | `ds006040` | `v1.0.2` | EEG-fMRI gradCPT | 26 (73 runs) | 5,256 | 63 | `5.0 s` fixed (`S245`-`S155`) |
-| `ds008104` | `v1.0.1` | Effort Anticipation | 80 | 12,658 | 64 | `[-2.0, 0.0] s` (2.0 s) |
+| `ds008104` | `v1.0.1` | Effort Anticipation | 80 | 12,818 | 64 | `[-2.0, 0.0] s` (2.0 s) |
 
 * **Reference & ICA Verification:** All 349 standalone EEG participants retain their native acquisition reference (`custom_ref_applied = 0`, zero average-reference projectors) and contain channel `Fp1` (100% proxy availability).
 * **Analytical Hierarchy:** The pipeline explicitly separates the **15 primary RS-LMM tests** (`05_primary_rs_lmm.py`) from **post hoc sensitivity analyses** (`06_quality_and_condition_sensitivity.py`, `07_temporal_robustness.py`) and **exploratory analyses** (`08_exploratory_analyses.py`). All primary and secondary RS-LMM models enforce multi-optimizer REML with L-BFGS polishing and central finite-difference profile gradient/Hessian diagnostics (`grad_linf < 0.05`, `hess_max_eig < -1e-4`, `re_min_eig >= 1e-6`).

@@ -1,12 +1,13 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Module 07: Temporal Dependence & Standard-Error Robustness
-  - SI Table S4: ds003655 4-estimator SE robustness (RS-LMM, Subject Cluster Bootstrap,
-                 Prais-Winsten AR(1), Subject-Clustered Independence GEE)
+Module 07: Temporal Dependence & Standard-Error Robustness (v2.1.0-rsos)
+  - SI Table S4: ds003655 4-estimator SE robustness (RS-LMM, Equal-Weight Subject-Slope
+                 Cluster Bootstrap, Intercept-Transformed Prais-Winsten AR(1),
+                 Subject-Clustered Independence GEE) + Series-Mean Conditional Lag-1 ACF.
   - SI Table S9: ds006040 7-estimator comparison + 4 subset RS-LMM sensitivity analyses
-                 (Edge-trimmed, 67 fully finite runs, MAE<=P95, Mean R2>=0.80)
-  - SI Section S7.2: ds008104 80-subject vs 73 natively 64-ch subject subset sensitivity check
+                 (Edge-trimmed, 67 fully finite runs, MAE<=P95, Mean R2>=0.80).
+  - SI Section S7.2: ds008104 Full 81-subject vs Native 74-subject (without EXG) subset check.
 """
 from __future__ import annotations
 
@@ -27,88 +28,59 @@ from src.common_stats import (
     load_configs,
     load_locked_dataset,
     normalize_subject_id,
-    prais_winsten_prewhiten,
+    prais_winsten_subject_cluster_ar1,
     zscore_series,
 )
 
 
-def subject_bootstrap_ols_slope(
+def subject_slope_cluster_bootstrap(
     df: pd.DataFrame,
     y_col: str,
     x_col: str,
-    group_col: str,
+    series_key_col: str,
+    subject_col: str,
     seed: int,
     n_boot: int,
-    extra_dummies_col: str | None = None,
 ) -> Dict[str, Any]:
     """
-    Distribution-free subject-level cluster bootstrap (resampling participants with replacement).
-    Uses fast sufficient-statistic OLS per resampled cohort (exact match to pooled within-subject slope).
+    Equal-weight participant-level cluster bootstrap (deterministic ascending subject order):
+      1. Estimate OLS time slope within each series (`subject` or `sub_run`).
+      2. Average series-level slopes within each participant so every participant carries equal weight.
+      3. Resample N participant slopes with replacement B times using np.random.default_rng(seed).
+      4. Report observed mean, bootstrap mean, SD (SE), 2.5-97.5 percentile CI, sign reversals,
+         and two-sided empirical p-value `2 * min(mean(boot <= 0), mean(boot >= 0))`.
     """
+    series_slopes: Dict[str, List[float]] = {}
+    for _, grp in df.groupby(series_key_col, sort=False):
+        x = grp[x_col].to_numpy(dtype=float)
+        y = grp[y_col].to_numpy(dtype=float)
+        if len(x) >= 3 and np.std(x) > 0.0:
+            slp = float(np.polyfit(x, y, 1)[0])
+            subj = str(grp[subject_col].iloc[0])
+            series_slopes.setdefault(subj, []).append(slp)
+
+    subjs = sorted(series_slopes.keys())
+    sv = np.array([float(np.mean(series_slopes[s])) for s in subjs], dtype=float)
+    n_subj = len(sv)
+
     rng = np.random.default_rng(seed)
-    subjs = sorted(df[group_col].unique())
-    n_subj = len(subjs)
+    boot_means = np.empty(n_boot, dtype=float)
+    for b in range(n_boot):
+        idx = rng.integers(0, n_subj, size=n_subj)
+        boot_means[b] = float(np.mean(sv[idx]))
 
-    # Pre-split subject frames for fast cluster resampling
-    groups_map = {s: g for s, g in df.groupby(group_col, sort=False)}
-
-    # Pre-extract per-subject sufficient stats if no extra categorical covariate
-    if extra_dummies_col is None:
-        # Fit subject-specific OLS slopes or pooled OLS on resampled subjects
-        # Using pooled OLS on resampled clusters (matching Step 12 GEE/OLS bootstrap specification)
-        s_x = {s: g[x_col].to_numpy(dtype=float) for s, g in groups_map.items()}
-        s_y = {s: g[y_col].to_numpy(dtype=float) for s, g in groups_map.items()}
-        s_n = np.array([len(s_x[s]) for s in subjs], dtype=float)
-        s_sx = np.array([s_x[s].sum() for s in subjs], dtype=float)
-        s_sy = np.array([s_y[s].sum() for s in subjs], dtype=float)
-        s_sxx = np.array([(s_x[s] ** 2).sum() for s in subjs], dtype=float)
-        s_sxy = np.array([(s_x[s] * s_y[s]).sum() for s in subjs], dtype=float)
-
-        coefs = np.empty(n_boot, dtype=float)
-        for b in range(n_boot):
-            idx = rng.integers(0, n_subj, size=n_subj)
-            N = s_n[idx].sum()
-            sx = s_sx[idx].sum()
-            sy = s_sy[idx].sum()
-            sxx = s_sxx[idx].sum()
-            sxy = s_sxy[idx].sum()
-            coefs[b] = (N * sxy - sx * sy) / (N * sxx - sx * sx)
-    else:
-        # Build design matrix [1, time_z, run_dummies] once and accumulate X'X, X'y per subject
-        dum = pd.get_dummies(df[extra_dummies_col].astype(str), drop_first=True, dtype=float)
-        X_full = np.column_stack([np.ones(len(df)), df[x_col].to_numpy(dtype=float), dum.to_numpy(dtype=float)])
-        y_full = df[y_col].to_numpy(dtype=float)
-        k = X_full.shape[1]
-        xtx_list = np.empty((n_subj, k, k), dtype=float)
-        xty_list = np.empty((n_subj, k), dtype=float)
-        for i, s in enumerate(subjs):
-            m = (df[group_col] == s).to_numpy()
-            Xs, ys = X_full[m], y_full[m]
-            xtx_list[i] = Xs.T @ Xs
-            xty_list[i] = Xs.T @ ys
-
-        coefs = np.empty(n_boot, dtype=float)
-        for b in range(n_boot):
-            idx = rng.integers(0, n_subj, size=n_subj)
-            XTX = xtx_list[idx].sum(axis=0)
-            XTy = xty_list[idx].sum(axis=0)
-            beta_hat = np.linalg.lstsq(XTX, XTy, rcond=None)[0]
-            coefs[b] = float(beta_hat[1])
-
-    mean_c = float(np.mean(coefs))
-    se_c = float(np.std(coefs, ddof=1))
-    ci_lo = float(np.percentile(coefs, 2.5))
-    ci_hi = float(np.percentile(coefs, 97.5))
-    n_pos = int(np.sum(coefs > 0.0))
-    n_neg = int(np.sum(coefs < 0.0))
+    n_pos = int(np.sum(boot_means > 0.0))
+    n_neg = int(np.sum(boot_means < 0.0))
     sign_reversals = min(n_pos, n_neg)
-    # Two-sided empirical p-value (using (k+1)/(B+1) reporting note if 0 reversals)
-    p_emp = float(2.0 * min(np.mean(coefs <= 0.0), np.mean(coefs >= 0.0)))
+    p_emp = float(2.0 * min(np.mean(boot_means <= 0.0), np.mean(boot_means >= 0.0)))
+
     return {
-        "coef": mean_c,
-        "se": se_c,
-        "ci_low": ci_lo,
-        "ci_high": ci_hi,
+        "n_subjects": n_subj,
+        "obs_mean": float(np.mean(sv)),
+        "coef": float(np.mean(boot_means)),
+        "se": float(np.std(boot_means, ddof=1)),
+        "ci_low": float(np.percentile(boot_means, 2.5)),
+        "ci_high": float(np.percentile(boot_means, 97.5)),
         "p_emp": p_emp,
         "sign_reversals": sign_reversals,
     }
@@ -127,7 +99,6 @@ def run_ds003655_se_robustness(
     for m_label, m_col in METRICS:
         work["yz"] = zscore_series(work[m_col])
 
-        # 1. Primary RS-LMM
         prim = fit_rslmm_audited(
             work, formula="yz ~ time_z", an_cfg=an_cfg,
             group_col="subject", re_formula="~time_z", target_term="time_z",
@@ -135,20 +106,17 @@ def run_ds003655_se_robustness(
         )
         rho1 = compute_conditional_lag1_acf(prim["model_fit"].resid, work["subject"])
 
-        # 2. Subject-level Cluster Bootstrap (B=1,000)
-        boot = subject_bootstrap_ols_slope(
-            work, y_col="yz", x_col="time_z", group_col="subject",
-            seed=seed, n_boot=n_boot, extra_dummies_col=None,
+        boot = subject_slope_cluster_bootstrap(
+            work, y_col="yz", x_col="time_z",
+            series_key_col="subject", subject_col="subject",
+            seed=seed, n_boot=n_boot,
         )
 
-        # 3. Prais-Winsten conditional AR(1) pre-whitening + RS-LMM
-        pw_df = prais_winsten_prewhiten(work, cols=["yz", "time_z"], series_key_col="subject", rho=rho1)
-        pw_res = fit_rslmm_audited(
-            pw_df, formula="yz ~ time_z", an_cfg=an_cfg,
-            group_col="subject", re_formula="~time_z", target_term="time_z", is_primary=False,
+        pw_res = prais_winsten_subject_cluster_ar1(
+            work, y_col="yz", x_col="time_z",
+            series_key_col="subject", subject_col="subject", rho=rho1,
         )
 
-        # 4. Subject-clustered Independence GEE (Huber-White sandwich SE)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             m_gee = smf.gee(
@@ -160,6 +128,7 @@ def run_ds003655_se_robustness(
             "metric": m_label,
             "primary_rslmm_coef": prim["coef"],
             "primary_rslmm_se": prim["se"],
+            "bootstrap_obs_mean": boot["obs_mean"],
             "bootstrap_coef": boot["coef"],
             "bootstrap_se": boot["se"],
             "bootstrap_ci_low": boot["ci_low"],
@@ -167,6 +136,7 @@ def run_ds003655_se_robustness(
             "bootstrap_sign_reversals": boot["sign_reversals"],
             "prais_winsten_ar1_coef": pw_res["coef"],
             "prais_winsten_ar1_se": pw_res["se"],
+            "prais_winsten_ar1_p": pw_res["p"],
             "gee_indep_coef": float(m_gee.params["time_z"]),
             "gee_indep_se": float(m_gee.bse["time_z"]),
             "cond_lag1_resid_rho1": rho1,
@@ -190,7 +160,6 @@ def run_ds006040_estimator_and_sensitivity(
     for m_label, m_col in METRICS:
         work["yz"] = zscore_series(work[m_col])
 
-        # 1. Primary RS-LMM (N=26)
         prim = fit_rslmm_audited(
             work, formula="yz ~ time_z + C(run_norm)", an_cfg=an_cfg,
             group_col="subject", re_formula="~time_z", target_term="time_z",
@@ -204,32 +173,29 @@ def run_ds006040_estimator_and_sensitivity(
             "p": prim["p"], "rho_or_diag": rho1, "decision": prim["decision"],
         })
 
-        # 2. Subject Cluster Bootstrap (B=1,000)
-        boot = subject_bootstrap_ols_slope(
-            work, y_col="yz", x_col="time_z", group_col="subject",
-            seed=seed, n_boot=n_boot, extra_dummies_col="run_norm",
+        boot = subject_slope_cluster_bootstrap(
+            work, y_col="yz", x_col="time_z",
+            series_key_col="sub_run", subject_col="subject",
+            seed=seed, n_boot=n_boot,
         )
         rows.append({
             "category": "estimator", "specification": "2_Subject_Cluster_Bootstrap", "metric": m_label,
-            "n_subjects": int(work["subject"].nunique()), "n_epochs": int(len(work)),
-            "coef": boot["coef"], "se": boot["se"], "ci_low": boot["ci_low"], "ci_high": boot["ci_high"],
+            "n_subjects": boot["n_subjects"], "n_epochs": int(len(work)),
+            "coef": boot["obs_mean"], "se": boot["se"], "ci_low": boot["ci_low"], "ci_high": boot["ci_high"],
             "p": boot["p_emp"], "rho_or_diag": float(boot["sign_reversals"]), "decision": "Bootstrap",
         })
 
-        # 3. Prais-Winsten conditional AR(1) (pre-whitening within sub_run)
-        pw_df = prais_winsten_prewhiten(work, cols=["yz", "time_z"], series_key_col="sub_run", rho=rho1)
-        pw_res = fit_rslmm_audited(
-            pw_df, formula="yz ~ time_z + C(run_norm)", an_cfg=an_cfg,
-            group_col="subject", re_formula="~time_z", target_term="time_z", is_primary=False,
+        pw_res = prais_winsten_subject_cluster_ar1(
+            work, y_col="yz", x_col="time_z",
+            series_key_col="sub_run", subject_col="subject", rho=rho1,
         )
         rows.append({
             "category": "estimator", "specification": "3_Prais_Winsten_AR1", "metric": m_label,
-            "n_subjects": int(pw_df["subject"].nunique()), "n_epochs": int(len(pw_df)),
+            "n_subjects": pw_res["n_subjects"], "n_epochs": int(len(work)),
             "coef": pw_res["coef"], "se": pw_res["se"], "ci_low": pw_res["ci_low"], "ci_high": pw_res["ci_high"],
             "p": pw_res["p"], "rho_or_diag": rho1, "decision": pw_res["decision"],
         })
 
-        # 4. GEE Independence (26 subject clusters)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             g_ind = smf.gee("yz ~ time_z + C(run_norm)", groups=work["subject"], data=work,
@@ -243,7 +209,6 @@ def run_ds006040_estimator_and_sensitivity(
             "p": float(g_ind.pvalues["time_z"]), "rho_or_diag": 0.0, "decision": "GEE",
         })
 
-        # 5. GEE Exchangeable (73 run clusters)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             g_ex = smf.gee("yz ~ time_z + C(run_norm)", groups=work["sub_run"], data=work,
@@ -257,7 +222,6 @@ def run_ds006040_estimator_and_sensitivity(
             "p": float(g_ex.pvalues["time_z"]), "rho_or_diag": float(g_ex.cov_struct.dep_params), "decision": "GEE",
         })
 
-        # 6. GEE AR(1), run-mean centered (73 run clusters)
         rc_df = work.copy()
         rc_df["yz_rc"] = rc_df["yz"] - rc_df.groupby("sub_run")["yz"].transform("mean")
         with warnings.catch_warnings():
@@ -273,7 +237,6 @@ def run_ds006040_estimator_and_sensitivity(
             "p": float(g_ar1_rc.pvalues["time_z"]), "rho_or_diag": float(g_ar1_rc.cov_struct.dep_params), "decision": "GEE",
         })
 
-        # 7. GEE AR(1), uncentered (73 run clusters)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             g_ar1_u = smf.gee("yz ~ time_z + C(run_norm)", groups=work["sub_run"], data=work,
@@ -287,7 +250,6 @@ def run_ds006040_estimator_and_sensitivity(
             "p": float(g_ar1_u.pvalues["time_z"]), "rho_or_diag": float(g_ar1_u.cov_struct.dep_params), "decision": "GEE",
         })
 
-    # Subset RS-LMM sensitivity analyses
     mae_cut = float(np.percentile(df["ep_mean_err"].to_numpy(dtype=float), mae_pct))
     subsets = [
         ("Edge_Trimmed_DropFirstLast5s", df[~df["is_edge_epoch"].astype(bool)].copy()),
@@ -320,10 +282,12 @@ def run_ds008104_subset_sensitivity(
     exg_set = {normalize_subject_id(s) for s in exg_subjects}
     df_copy = df.copy()
     df_copy["sub_norm"] = df_copy["subject"].map(normalize_subject_id)
-    sub73 = df_copy[~df_copy["sub_norm"].isin(exg_set)].copy().reset_index(drop=True)
+    sub_native = df_copy[~df_copy["sub_norm"].isin(exg_set)].copy().reset_index(drop=True)
+    n_full = int(df_copy["subject"].nunique())
+    n_nat = int(sub_native["subject"].nunique())
 
     rows = []
-    for tag, dsub in [("Full_80_Standardized_64ch", df_copy), ("Native_73_Without_EXG", sub73)]:
+    for tag, dsub in [(f"Full_{n_full}_Standardized_64ch", df_copy), (f"Native_{n_nat}_Without_EXG", sub_native)]:
         dsub = dsub.copy()
         dsub["time_z"] = zscore_series(dsub["trial_index"])
         for m_label, m_col in METRICS:
@@ -361,7 +325,7 @@ def run_temporal_robustness(repo_root: Path, data_root: Path) -> None:
     df81 = load_locked_dataset("ds008104", ds_cfg, repo_root, data_root)
     exg_list = ds_cfg["datasets"]["ds008104"]["exg_standardized_subjects"]
     df_81s = run_ds008104_subset_sensitivity(df81, exg_list, an_cfg)
-    p_81s = out_dir / "ds008104_73subj_subset_sensitivity.csv"
+    p_81s = out_dir / "ds008104_subset_sensitivity.csv"
     df_81s.to_csv(p_81s, index=False)
     print(f"[07] Saved ds008104 QC  -> {p_81s}")
 
