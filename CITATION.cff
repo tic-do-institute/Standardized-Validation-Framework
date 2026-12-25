@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this reproducibility pipeline or derived feature tables, please cite it as below."
 type: software
 title: "Standardized Validation Framework: Reproducibility Pipeline for Asymptotic Compression of Regulatory Responsiveness under Information-Metabolic Constraints"
-version: "v2.1.0-rsos"
+version: "v2.1.1-rsos"
 date-released: "2026-12-25"
 license: MIT
 repository-code: "https://github.com/tic-do-institute/Standardized-Validation-Framework"

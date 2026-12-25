@@ -29,6 +29,7 @@ import mne
 import numpy as np
 import pandas as pd
 from mne_bids import BIDSPath, get_entity_vals, read_raw_bids
+from scipy.signal import resample_poly
 
 from src.common_stats import DATASET_ORDER, load_configs, normalize_subject_id
 
@@ -56,13 +57,16 @@ def _preprocess_standalone_raw(
     notch_hz: float,
     ica_max_comp: int,
     ica_seed: int,
+    skip_resample: bool = False,
 ) -> mne.io.BaseRaw:
     """
     Exact standalone EEG preprocessing sequence preserving native reference:
-      pick('eeg') -> resample(250 Hz) -> bandpass(1-45 Hz) -> notch(50 Hz) -> Fp1-proxy ICA.
+      pick('eeg') -> resample(250 Hz; skipped if already polyphase-resampled) ->
+      bandpass(1-45 Hz) -> notch(50 Hz) -> Fp1-proxy ICA.
     """
     raw.pick("eeg")
-    raw.resample(resample_hz, verbose=False)
+    if not skip_resample:
+        raw.resample(resample_hz, verbose=False)
     raw.filter(l_freq=l_freq, h_freq=h_freq, fir_design="firwin", verbose=False)
     raw.notch_filter(freqs=notch_hz, fir_design="firwin", verbose=False)
 
@@ -448,13 +452,35 @@ def preprocess_and_epoch_ds008104(
             continue
 
         # Direct 32-bit float Fortran-order binary read (bypasses corrupted OpenNeuro .set headers)
-        data = np.fromfile(fdt_path, dtype=np.float32)
         n_ch = len(ch_names)
-        n_samp = len(data) // n_ch
-        data = data.reshape((n_ch, n_samp), order="F").astype(np.float64) * float(pre["fdt_uv_to_v_scale"])
+        scale_v = float(pre["fdt_uv_to_v_scale"])
+        polyphase_subjs = {normalize_subject_id(x) for x in pre.get("polyphase_memmap_subjects", ["211"])}
+        use_polyphase = normalize_subject_id(s_id) in polyphase_subjs
 
-        info = mne.create_info(ch_names=ch_names, sfreq=float(pre["fdt_sfreq_hz"]), ch_types=["eeg"] * n_ch)
-        raw = mne.io.RawArray(data, info, verbose=False)
+        if use_polyphase:
+            # Memory-safe channel-wise polyphase resampling (4096 Hz * 125 / 2048 = 250.0 Hz)
+            up = int(pre.get("polyphase_up", 125))
+            down = int(pre.get("polyphase_down", 2048))
+            n_samp = fdt_path.stat().st_size // (4 * n_ch)
+            mm = np.memmap(fdt_path, dtype=np.float32, mode="r", shape=(n_ch, n_samp), order="F")
+            n_target = int(np.ceil(n_samp * up / down))
+            data = np.empty((n_ch, n_target), dtype=np.float64)
+            for c_idx in range(n_ch):
+                sig = np.asarray(mm[c_idx, :], dtype=np.float64) * scale_v
+                rs = resample_poly(sig, up=up, down=down)
+                data[c_idx, :len(rs)] = rs[:n_target]
+                if len(rs) < n_target:
+                    data[c_idx, len(rs):] = rs[-1]
+            del mm
+            gc.collect()
+            info = mne.create_info(ch_names=ch_names, sfreq=float(pre["resample_hz"]), ch_types=["eeg"] * n_ch)
+            raw = mne.io.RawArray(data, info, verbose=False)
+        else:
+            data = np.fromfile(fdt_path, dtype=np.float32)
+            n_samp = len(data) // n_ch
+            data = data.reshape((n_ch, n_samp), order="F").astype(np.float64) * scale_v
+            info = mne.create_info(ch_names=ch_names, sfreq=float(pre["fdt_sfreq_hz"]), ch_types=["eeg"] * n_ch)
+            raw = mne.io.RawArray(data, info, verbose=False)
 
         df_ev = pd.read_csv(ev_path, sep="\t")
         onsets = df_ev["onset"].to_numpy(dtype=float)
@@ -465,6 +491,7 @@ def preprocess_and_epoch_ds008104(
         raw_clean = _preprocess_standalone_raw(
             raw, pre["resample_hz"], pre["bandpass_hz"][0], pre["bandpass_hz"][1],
             pre["notch_hz"], pre["ica_max_components"], pre["ica_random_state"],
+            skip_resample=use_polyphase,
         )
         events, event_id = mne.events_from_annotations(raw_clean, verbose=False)
         id_to_marker = {v: k for k, v in event_id.items()}
@@ -503,13 +530,12 @@ def preprocess_and_epoch_ds008104(
             pure_64 = [c for c in chs if not NON_EEG_RE.search(c)]
             row["exact_64ch_order_match"] = bool(pure_64 == ref_64_chs)
 
-    supp_dir = repo_root / "results" / "supplementary"
-    supp_dir.mkdir(parents=True, exist_ok=True)
-    s10_csv = supp_dir / (
-        "table_s10_ds008104_channel_standardization_subset.csv"
-        if subject_filter
-        else "table_s10_ds008104_channel_standardization.csv"
-    )
+    if subject_filter:
+        s10_csv = out_root / "ds008104" / "table_s10_ds008104_channel_standardization_subset.csv"
+    else:
+        supp_dir = repo_root / "results" / "supplementary"
+        supp_dir.mkdir(parents=True, exist_ok=True)
+        s10_csv = supp_dir / "table_s10_ds008104_channel_standardization.csv"
     pd.DataFrame(s10_rows).to_csv(s10_csv, index=False)
     print(f"  [ds008104] Saved SI Table S10 channel audit -> {s10_csv}")
 

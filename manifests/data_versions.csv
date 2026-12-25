@@ -1,6 +1,6 @@
 dataset,paradigm,openneuro_version,doi,derived_csv_filename,derived_csv_sha256,derived_csv_bytes
-ds003655,Visual VWM (Primary),v1.0.2,10.18112/openneuro.ds003655.v1.0.2,ds003655_locked_master_with_fit_quality.csv,569623a89e6cfbc1f4956f0e870e24d207fef783cf44774a3767444bce0fae85,2007553
-ds003838,Auditory Digit Span,v1.0.6,10.18112/openneuro.ds003838.v1.0.6,ds003838_locked_master_with_fit_quality.csv,e934fa1ecd217482c9c3fabd5129f160aaf1ef40bdaead3ce0095f0a86fd921f,832742
-ds005095,Sternberg (3-15),v1.0.2,10.18112/openneuro.ds005095.v1.0.2,ds005095_locked_master_with_fit_quality.csv,6f6289333a4b086830382c996301235600d7e53d0f9d73de873037c2870e3cf3,1015440
-ds006040,EEG-fMRI gradCPT,v1.0.2,10.18112/openneuro.ds006040.v1.0.2,step11_3_01b_ds006040_73run_cropfirst_epochs.csv,bea810f407e00334455c032aac9ce428e2d00a2fd0014caabaf60d9772d6a59a,661965
-ds008104,Effort Anticipation,v1.0.1,10.18112/openneuro.ds008104.v1.0.1,ds008104_locked_master_with_fit_quality.csv,93007100d529ac807a814d1fe3e84e13534ea3b17cc87e38fb588c31ec0ab9fb,1365264
+ds003655,Visual VWM (Primary),v1.0.2,10.18112/openneuro.ds003655.v1.0.2,ds003655_locked_master_with_fit_quality.csv,f30e0016ec03aea5a2bd172844e2b5f8475ce54adacff6a6003dcbf74d3eef6e,1988833
+ds003838,Auditory Digit Span,v1.0.6,10.18112/openneuro.ds003838.v1.0.6,ds003838_locked_master_with_fit_quality.csv,fc0a55d142715b55126a12ea2c9687b318c083a99f1c8714f401223a44affcf0,825733
+ds005095,Sternberg (3-15),v1.0.2,10.18112/openneuro.ds005095.v1.0.2,ds005095_locked_master_with_fit_quality.csv,ec5cfcc4aa7eb9e2f5a0bf51c4d2011fe14e3c6e94a6c33f5fe8f683008ded4f,1005849
+ds006040,EEG-fMRI gradCPT,v1.0.2,10.18112/openneuro.ds006040.v1.0.2,step11_3_01b_ds006040_73run_cropfirst_epochs.csv,fdc35846ce77e34b724094f52b6775a8a132936c5191945e6cb2f9600fa4d4bb,656708
+ds008104,Effort Anticipation,v1.0.1,10.18112/openneuro.ds008104.v1.0.1,ds008104_locked_master_with_fit_quality.csv,661f2c5522614db7819c7b934e51c0cf134d7871621cc7eee4c17040b1a38b71,1352445

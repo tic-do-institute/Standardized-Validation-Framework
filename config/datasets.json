@@ -230,7 +230,12 @@
         "eog_proxy": "Fp1",
         "average_reference": false,
         "fdt_sfreq_hz": 4096.0,
-        "fdt_uv_to_v_scale": 1e-06
+        "fdt_uv_to_v_scale": 1e-06,
+        "polyphase_memmap_subjects": [
+          "211"
+        ],
+        "polyphase_up": 125,
+        "polyphase_down": 2048
       }
     }
   }

@@ -1,18 +1,11 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""
-Step 2 Upstream Verification & End-to-End Raw-to-Master Smoke Suite
-  1. Algorithmic equivalence test: sampen_kdtree_exact vs reference sampen_pure (max diff < 1e-14).
-  2. Full 80-subject SI Table S10 ds008104 channel-order verification from raw BIDS channels.tsv.
-  3. Isolated 5-dataset raw-to-master smoke test (using raw_work_smoke/, never touching derived_data/):
-     Reprocesses representative subjects directly from OpenNeuro BIDS via Modules 01-04
-     and compares every epoch against the locked Step 1 master CSVs:
-       - ds003655: 1 subject
-       - ds003838: 1 subject (including BIDS beh.tsv integration)
-       - ds005095: 1 subject
-       - ds006040: sub-006 (includes recovered run-3 with out-of-task NaNs)
-       - ds008104: sub-002 (native 64ch) & sub-005 (EXG1-EXG8 standardized to pure 64ch)
-"""
+# Upstream Raw-Data Verification & End-to-End Raw-to-Master Smoke Suite (v2.1.1-rsos)
+#   1. Algorithmic equivalence test: sampen_kdtree_exact vs reference sampen_pure (< 1e-14).
+#   2. Full 81-subject SI Table S10 ds008104 channel-order verification from raw BIDS channels.tsv
+#      (writes check CSV to raw_work_smoke/ so published results/supplementary/ is never overwritten).
+#   3. Full 65-subject / 7,008-trial ds003838 independent behavioral re-scoring from raw BIDS *_beh.tsv.
+#   4. Isolated 5-dataset raw-to-master smoke test including ds008104 sub-211 polyphase check (<= 1e-6).
 from __future__ import annotations
 
 import argparse
@@ -36,6 +29,17 @@ NON_EEG_RE = re.compile(
 )
 
 
+def _parse_digit_tokens(val: object) -> list[str]:
+    s = str(val).strip()
+    if s in ("", "nan", "n/a", "None"):
+        return []
+    if any(sep in s for sep in (",", " ", ";")):
+        return [tok for tok in re.split(r"[\s,;]+", s) if tok]
+    if s.endswith(".0"):
+        s = s[:-2]
+    return list(s)
+
+
 def test_sampen_equivalence() -> None:
     m03 = importlib.import_module("src.03_extract_eeg_features")
     rng = np.random.default_rng(20261221)
@@ -48,9 +52,12 @@ def test_sampen_equivalence() -> None:
         print(f"  [PASS] SampEn equivalence (n={n_len}): pure={v_pure:.12f}, kdtree={v_kd:.12f}, diff={diff:.2e}")
 
 
-def test_table_s10_full_80_subjects(repo_root: Path, bids_root: Path) -> None:
+def test_table_s10_full_subjects(repo_root: Path, bids_root: Path, tmp_dir: Path) -> None:
     ds_cfg, _ = load_configs(repo_root)
-    subjs = ds_cfg["datasets"]["ds008104"]["target_subjects"]
+    spec81 = ds_cfg["datasets"]["ds008104"]
+    subjs = list(spec81["target_subjects"])
+    expected_subjects = int(spec81["expected_subjects"])
+    expected_exg = sorted(normalize_subject_id(s) for s in spec81["exg_standardized_subjects"])
     bids81 = bids_root / "ds008104"
 
     ref_chs = None
@@ -76,28 +83,98 @@ def test_table_s10_full_80_subjects(repo_root: Path, bids_root: Path) -> None:
         del r["pure_64_list"]
 
     df_s10 = pd.DataFrame(rows)
-    out_csv = repo_root / "results" / "supplementary" / "table_s10_ds008104_channel_standardization.csv"
-    out_csv.parent.mkdir(parents=True, exist_ok=True)
-    df_s10.to_csv(out_csv, index=False)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    tmp_csv = tmp_dir / "table_s10_ds008104_bids_check.csv"
+    df_s10.to_csv(tmp_csv, index=False)
 
     n_exact = int(df_s10["exact_64ch_order_match"].sum())
-    n_exg = int((df_s10["raw_n_channels"] == 72).sum())
-    assert n_exact == 80 and n_exg == 7, f"Table S10 failed: exact={n_exact}/80, exg={n_exg}/7"
-    print(f"  [PASS] SI Table S10 full 80-subject BIDS verification: 80/80 exact 64ch match ({n_exg} EXG standardized) -> {out_csv}")
+    actual_exg = sorted(
+        normalize_subject_id(s) for s in df_s10.loc[df_s10["raw_n_channels"] == 72, "subject"]
+    )
+    assert len(df_s10) == n_exact == expected_subjects, (
+        f"Table S10 failed: rows={len(df_s10)}, exact={n_exact}/{expected_subjects}"
+    )
+    assert df_s10["subject"].nunique() == expected_subjects, (
+        f"Table S10 unique subject count mismatch: {df_s10['subject'].nunique()} != {expected_subjects}"
+    )
+    assert actual_exg == expected_exg and len(actual_exg) == 7, (
+        f"Table S10 EXG subject mismatch: got {actual_exg}, expected {expected_exg}"
+    )
+    print(
+        f"  [PASS] SI Table S10 full {expected_subjects}-subject BIDS verification: "
+        f"{n_exact}/{expected_subjects} exact 64ch match (EXG 7/7 exact IDs) -> {tmp_csv}"
+    )
+
+
+def test_ds003838_behavioral_rescoring(repo_root: Path, bids_root: Path, data_root: Path) -> None:
+    ds_cfg, _ = load_configs(repo_root)
+    df38 = load_locked_dataset("ds003838", ds_cfg, repo_root, data_root)
+    df38["subject_norm"] = df38["subject"].map(normalize_subject_id)
+    bids38 = bids_root / "ds003838"
+
+    n_tot, n_ncorr_ok, n_part_ok, n_acc_ok = 0, 0, 0, 0
+    for s_id in sorted(df38["subject_norm"].unique()):
+        bfiles = [
+            p for p in (bids38 / f"sub-{s_id}").rglob("*task-memory_beh.tsv")
+            if "derivatives" not in str(p).lower()
+        ]
+        assert bfiles, f"Missing raw beh.tsv for ds003838 sub-{s_id}"
+        bdf = pd.read_csv(bfiles[0], sep="\t", dtype=str)
+        bdf["trial_int"] = pd.to_numeric(bdf["trial"], errors="raise").astype(int)
+        sub_m = df38[df38["subject_norm"] == s_id]
+        m = pd.merge(sub_m, bdf, left_on="trial_index", right_on="trial_int", how="inner")
+        assert len(m) == len(sub_m), f"ds003838 sub-{s_id} merge mismatch: {len(m)} != {len(sub_m)}"
+
+        for _, r in m.iterrows():
+            n_tot += 1
+            seq = _parse_digit_tokens(r["sequence"])
+            resp = _parse_digit_tokens(r["response"])
+            cond = int(float(r["condition_y"]))
+            nc_rep = int(float(r["NCorrect"]))
+            ps_rep = int(float(r["partialScore"]))
+            L = min(len(seq), len(resp), cond)
+            pos_matches = sum(1 for k in range(L) if seq[k] == resp[k])
+            pref = 0
+            for k in range(L):
+                if seq[k] == resp[k]:
+                    pref += 1
+                else:
+                    break
+            if pref == nc_rep:
+                n_ncorr_ok += 1
+            if pos_matches == ps_rep:
+                n_part_ok += 1
+            if abs(float(r["normalized_accuracy"]) - (ps_rep / float(cond))) < 1e-12:
+                n_acc_ok += 1
+
+    assert n_tot == 7008 and n_ncorr_ok == 7008 and n_part_ok == 7008 and n_acc_ok == 7008, (
+        f"ds003838 rescoring mismatch: tot={n_tot}, NCorrect={n_ncorr_ok}, partial={n_part_ok}, acc={n_acc_ok}"
+    )
+    print(
+        f"  [PASS] ds003838 full independent behavioral re-scoring: "
+        f"NCorrect={n_ncorr_ok}/7008, partialScore={n_part_ok}/7008, norm_acc={n_acc_ok}/7008"
+    )
 
 
 def run_raw_smoke_verification(repo_root: Path, bids_root: Path, data_root: Path, workers: int = 4) -> None:
     print("=" * 84)
-    print(" STEP 2 UPSTREAM VERIFICATION & 5-DATASET RAW-TO-MASTER SMOKE TEST")
+    print(" UPSTREAM VERIFICATION & 5-DATASET RAW-TO-MASTER SMOKE TEST (v2.1.1-rsos)")
     print("=" * 84)
+
+    smoke_work = repo_root / "raw_work_smoke"
+    smoke_derived = smoke_work / "derived_data"
+    smoke_work.mkdir(parents=True, exist_ok=True)
 
     print("\n[1] ALGORITHMIC EQUIVALENCE (SampEn cKDTree vs Reference Pure NumPy)")
     test_sampen_equivalence()
 
-    print("\n[2] FULL 80-SUBJECT SI TABLE S10 CHANNEL STANDARDIZATION AUDIT")
-    test_table_s10_full_80_subjects(repo_root, bids_root)
+    print("\n[2] FULL 81-SUBJECT SI TABLE S10 CHANNEL STANDARDIZATION AUDIT")
+    test_table_s10_full_subjects(repo_root, bids_root, smoke_work)
 
-    print("\n[3] ISOLATED 5-DATASET RAW-TO-MASTER SMOKE TEST (raw_work_smoke/)")
+    print("\n[3] FULL 65-SUBJECT / 7,008-TRIAL ds003838 BEHAVIORAL RE-SCORING AUDIT")
+    test_ds003838_behavioral_rescoring(repo_root, bids_root, data_root)
+
+    print("\n[4] ISOLATED 5-DATASET RAW-TO-MASTER SMOKE TEST (raw_work_smoke/)")
     ds_cfg, _ = load_configs(repo_root)
 
     smoke_subjects = {}
@@ -105,14 +182,10 @@ def run_raw_smoke_verification(repo_root: Path, bids_root: Path, data_root: Path
         df_lock = load_locked_dataset(ds_name, ds_cfg, repo_root, data_root)
         first_sub = sorted(df_lock["subject"].map(normalize_subject_id).unique())[0]
         smoke_subjects[ds_name] = [first_sub]
-    smoke_subjects["ds006040"] = ["006"]           # Includes recovered run-3 (out-of-task NaNs)
-    smoke_subjects["ds008104"] = ["002", "005"]    # Native 64ch + EXG1-EXG8 standardized 72->64ch
+    smoke_subjects["ds006040"] = ["006"]                  # Includes recovered run-3 (out-of-task NaNs)
+    smoke_subjects["ds008104"] = ["002", "005", "211"]    # Native 64ch + EXG 72->64ch + sub-211 polyphase
 
     print(f"  Representative subjects: {smoke_subjects}")
-
-    smoke_work = repo_root / "raw_work_smoke"
-    smoke_derived = smoke_work / "derived_data"
-    smoke_work.mkdir(parents=True, exist_ok=True)
 
     m01 = importlib.import_module("src.01_load_and_validate_bids")
     m02 = importlib.import_module("src.02_preprocess_and_epoch")
@@ -130,7 +203,7 @@ def run_raw_smoke_verification(repo_root: Path, bids_root: Path, data_root: Path
         repo_root, bids_root, smoke_work, derived_out_dir=smoke_derived, is_subset=True
     )
 
-    print("\n[4] NUMERICAL COMPARISON: REPROCESSED FROM RAW vs LOCKED MASTER CSV")
+    print("\n[5] NUMERICAL COMPARISON: REPROCESSED FROM RAW vs LOCKED MASTER CSV")
     failures = []
     for ds_name, gen_path in written.items():
         df_gen = pd.read_csv(gen_path)
@@ -150,13 +223,32 @@ def run_raw_smoke_verification(repo_root: Path, bids_root: Path, data_root: Path
         n_gen = len(df_gen)
         n_ref = len(df_ref)
 
-        count_ok = (n_gen == n_ref == n_both)
-        if not count_ok:
+        if not (n_gen == n_ref == n_both):
             failures.append(f"{ds_name} row count mismatch: raw={n_gen}, ref={n_ref}, matched={n_both}")
             print(f"  [FAIL] {ds_name}: raw={n_gen}, ref={n_ref}, matched={n_both}")
             continue
 
         both = mrg[mrg["_merge"] == "both"]
+
+        if ds_name == "ds008104":
+            b211 = both[both["subject_norm"] == "211"]
+            assert len(b211) == 160, f"Expected 160 epochs for sub-211, got {len(b211)}"
+            for c_meta in ["effort_load", "frustration"]:
+                assert (b211[f"{c_meta}_raw"].to_numpy() == b211[f"{c_meta}_ref"].to_numpy()).all(), (
+                    f"ds008104 sub-211 {c_meta} mismatch!"
+                )
+            sub211_parts = []
+            sub211_ok = True
+            for col in ["spectral_exponent", "lzc", "sampen", "ep_mean_r2", "ep_mean_err"]:
+                a2 = b211[f"{col}_raw"].to_numpy(dtype=float)
+                b2 = b211[f"{col}_ref"].to_numpy(dtype=float)
+                md2 = float(np.max(np.abs(a2 - b2)))
+                sub211_parts.append(f"{col}: max|d|={md2:.2e}")
+                if md2 > 1e-6:
+                    sub211_ok = False
+                    failures.append(f"ds008104.sub-211.{col}: max|d|={md2:.3e} > 1e-6")
+            print(f"  [{'PASS' if sub211_ok else 'FAIL'}] ds008104 sub-211 polyphase strict check (n=160): " + " | ".join(sub211_parts))
+
         stat_parts = []
         ds_ok = True
         for col in ["spectral_exponent", "lzc", "sampen", "ep_mean_r2", "ep_mean_err"]:
@@ -165,10 +257,14 @@ def run_raw_smoke_verification(repo_root: Path, bids_root: Path, data_root: Path
             max_abs = float(np.max(np.abs(a - b)))
             corr = float(np.corrcoef(a, b)[0, 1]) if (np.std(a) > 0 and np.std(b) > 0) else 1.0
             stat_parts.append(f"{col}: max|d|={max_abs:.2e}, r={corr:.6f}")
-            tol_abs = 1e-6 if ds_name == "ds006040" else 5e-3
-            if max_abs > tol_abs and corr < 0.999:
-                ds_ok = False
-                failures.append(f"{ds_name}.{col}: max|d|={max_abs:.3e}, r={corr:.6f}")
+            if ds_name == "ds006040":
+                if max_abs > 1e-6:
+                    ds_ok = False
+                    failures.append(f"{ds_name}.{col}: max|d|={max_abs:.3e} > 1e-6")
+            else:
+                if max_abs > 5e-3 or corr < 0.999:
+                    ds_ok = False
+                    failures.append(f"{ds_name}.{col}: max|d|={max_abs:.3e}, r={corr:.6f}")
 
         status = "PASS" if ds_ok else "FAIL"
         print(f"  [{status}] {ds_name} (n_epochs={n_both}): " + " | ".join(stat_parts))
@@ -180,7 +276,7 @@ def run_raw_smoke_verification(repo_root: Path, bids_root: Path, data_root: Path
             print("  -", f)
         sys.exit(1)
     else:
-        print(" ALL STEP 2 UPSTREAM & RAW-TO-MASTER SMOKE CHECKS PASSED SUCCESSFULLY.")
+        print(" ALL UPSTREAM & RAW-TO-MASTER SMOKE CHECKS PASSED SUCCESSFULLY.")
 
 
 if __name__ == "__main__":
