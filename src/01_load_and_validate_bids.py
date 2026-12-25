@@ -105,7 +105,7 @@ def validate_bids_inputs(
                 raise FileNotFoundError(
                     f"ds008104 missing .fdt/channels/events files for subjects: {missing_fdt[:10]}"
                 )
-            notes.append(f"Direct .fdt binary inputs verified for {n_raw_files}/80 subjects")
+            notes.append(f"Direct .fdt binary inputs verified for {n_raw_files}/81 subjects")
 
         rows.append({
             "dataset": ds_name,
