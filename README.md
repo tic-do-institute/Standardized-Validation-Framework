@@ -7,7 +7,7 @@
 
 This repository provides the single, consolidated computational pipeline supporting the manuscript and its Supplementary Information (Main Tables 2-4, Supplementary Tables S2-S10, Main Figures 1-4, and Supplementary Figure S1).
 
-Earlier developmental and pre-revision releases are preserved in the Git history (tagged `pre-rsos-v1.0`, `v2.0.0-rsos`, and `v2.1.0-rsos`). The current `main` branch (`v2.1.1-rsos`) is the authoritative implementation corresponding 1-to-1 to the manuscript.
+Earlier developmental and pre-revision releases are preserved in the Git history (tagged `pre-rsos-v1.0`, `v2.0.0-rsos`, `v2.1.0-rsos`, and `v2.1.1-rsos`). The current `main` branch (`v2.1.2-rsos`) is the authoritative implementation corresponding 1-to-1 to the manuscript.
 
 ---
 
@@ -66,7 +66,7 @@ python reproduce_all.py --mode from-derived --run-tests
 
 ### Mode 2: Full End-to-End Raw OpenNeuro Reproduction (`--mode from-raw`)
 
-Re-runs BIDS validation (`01`), EEG preprocessing & epoching (`02`), Welch PSD / FOOOF v1.1 / LZC / SampEn extraction (`03`), master matrix & behavioral assembly (`04`), and all downstream statistical & figure modules (`05`-`10`) starting from raw OpenNeuro BIDS downloads:
+Re-runs BIDS validation (`01`), EEG preprocessing & epoching (`02`), Welch PSD / FOOOF v1.1 / LZC / SampEn extraction (`03`), master matrix & behavioral assembly (`04`), and all downstream statistical & figure modules (`05`-`10`) starting from raw OpenNeuro BIDS downloads (run in a separate working copy if comparing regenerated CSVs against the archived `derived_data/` checksums):
 
 ```bash
 python reproduce_all.py --mode from-raw --bids-root /path/to/Openneuro --workers 4 --run-tests
@@ -84,7 +84,7 @@ python tests/test_raw_and_features.py --bids-root /path/to/Openneuro --data-root
 
 | Dataset | OpenNeuro Version | Paradigm | N | Epochs | Pure EEG ch | Verified Epoch Window |
 | :--- | :--- | :--- | ---: | ---: | ---: | :--- |
-| `ds003655` | `v1.0.2` | Visual VWM (Primary) | 156 | 18,719 | 19 | `[0.5, 6.0] s` (5.5 s) |
+| `ds003655` | `v1.0.2` | Verbal WM (Primary) | 156 | 18,719 | 19 | `[0.5, 6.0] s` (5.5 s) |
 | `ds003838` | `v1.0.6` | Auditory Digit Span | 65 | 7,008 | 63 | `[0.5, 2.5] s` (2.0 s) |
 | `ds005095` | `v1.0.2` | Sternberg (3-15) | 48 | 9,590 | 63 | `[1.5, 3.5] s` (2.0 s) |
 | `ds006040` | `v1.0.2` | EEG-fMRI gradCPT | 26 (73 runs) | 5,256 | 63 | `5.0 s` fixed (`S245`-`S155`) |

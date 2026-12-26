@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Module 10: Unified Publication Figure Generator (600 dpi, v2.1.0-rsos)
+Module 10: Unified Publication Figure Generator (600 dpi, v2.1.2-rsos)
   - Designed natively at A4 print width (~6.3 in) so all legends & labels render >= 7.8-9.0 pt
     (meeting Royal Society figure typography guidelines: 9 pt recommended, 7.5 pt floor).
   - Zero-overlap visual polish verified on all 5 figures:
@@ -98,7 +98,7 @@ def make_figure1(fig_dir: Path) -> Path:
     axB.set_xlabel(r"Latent coordinate $\gamma$")
     axB.set_ylabel(r"$\Delta F_0(\gamma; b)$")
     axB.set_title(r"B. Convex Landscape ($F_0'' > 0$)", loc="left", fontweight="bold")
-    axB.legend(frameon=False, loc="upper right")
+    axB.legend(frameon=False, loc="upper right", bbox_to_anchor=(0.94, 1.0))
 
     bs = np.logspace(-1, 3, 250)
     gstars = np.array([solve_gamma_star(bv, a=a, c=c, M=M) for bv in bs])
@@ -140,7 +140,7 @@ def make_figure2(fig_dir: Path) -> Path:
     axA.set_xlabel(r"Internal constraint $b$")
     axA.set_ylabel("Sensitivity magnitude")
     axA.set_title("A. Internal Sensitivity Scales", loc="left", fontweight="bold")
-    axA.legend(frameon=True, facecolor="white", edgecolor="none", framealpha=0.88, loc="lower left", fontsize=8.3)
+    axA.legend(frameon=False, loc="lower left", fontsize=8.3)
 
     chi_h_lin = (1.0 / Fpp) / g0
     chi_h_log = (1.0 / (g0 * Fpp)) / g0
@@ -317,7 +317,7 @@ def make_figure4(primary_csv: Path, fig_dir: Path, table2_csv: Path | None = Non
     t2 = pd.read_csv(t2_path).set_index("dataset")
 
     paradigm_labels = [
-        ("ds003655", "Visual VWM (Primary)"),
+        ("ds003655", "Verbal WM (Primary)"),
         ("ds003838", "Auditory Digit Span"),
         ("ds005095", "Sternberg (3\u201315)"),
         ("ds006040", "EEG\u2013fMRI gradCPT"),
@@ -365,7 +365,8 @@ def make_figure4(primary_csv: Path, fig_dir: Path, table2_csv: Path | None = Non
 
         ax.set_title(title, loc="center", fontweight="bold", pad=9, fontsize=9.2)
         ax.set_xlim(-0.18, 0.16)
-        ax.set_xticks([-0.15, -0.05, 0.05, 0.15])
+        ax.set_xticks([-0.15, -0.05, 0.0, 0.05, 0.15])
+        ax.set_xticklabels(["\u22120.15", "\u22120.05", "0", "0.05", "0.15"], fontsize=8.4)
         ax.grid(axis="x", ls=":", alpha=0.4)
         ax.set_ylim(-0.55, 4.55)
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-# Upstream Raw-Data Verification & End-to-End Raw-to-Master Smoke Suite (v2.1.1-rsos)
+# Upstream Raw-Data Verification & End-to-End Raw-to-Master Smoke Suite (v2.1.2-rsos)
 #   1. Algorithmic equivalence test: sampen_kdtree_exact vs reference sampen_pure (< 1e-14).
 #   2. Full 81-subject SI Table S10 ds008104 channel-order verification from raw BIDS channels.tsv
 #      (writes check CSV to raw_work_smoke/ so published results/supplementary/ is never overwritten).
@@ -158,7 +158,7 @@ def test_ds003838_behavioral_rescoring(repo_root: Path, bids_root: Path, data_ro
 
 def run_raw_smoke_verification(repo_root: Path, bids_root: Path, data_root: Path, workers: int = 4) -> None:
     print("=" * 84)
-    print(" UPSTREAM VERIFICATION & 5-DATASET RAW-TO-MASTER SMOKE TEST (v2.1.1-rsos)")
+    print(" UPSTREAM VERIFICATION & 5-DATASET RAW-TO-MASTER SMOKE TEST (v2.1.2-rsos)")
     print("=" * 84)
 
     smoke_work = repo_root / "raw_work_smoke"
@@ -242,6 +242,8 @@ def run_raw_smoke_verification(repo_root: Path, bids_root: Path, data_root: Path
             for col in ["spectral_exponent", "lzc", "sampen", "ep_mean_r2", "ep_mean_err"]:
                 a2 = b211[f"{col}_raw"].to_numpy(dtype=float)
                 b2 = b211[f"{col}_ref"].to_numpy(dtype=float)
+                if not (np.isfinite(a2).all() and np.isfinite(b2).all()):
+                    raise AssertionError(f"Non-finite feature in ds008104.sub-211.{col}")
                 md2 = float(np.max(np.abs(a2 - b2)))
                 sub211_parts.append(f"{col}: max|d|={md2:.2e}")
                 if md2 > 2e-5:
@@ -254,6 +256,8 @@ def run_raw_smoke_verification(repo_root: Path, bids_root: Path, data_root: Path
         for col in ["spectral_exponent", "lzc", "sampen", "ep_mean_r2", "ep_mean_err"]:
             a = both[f"{col}_raw"].to_numpy(dtype=float)
             b = both[f"{col}_ref"].to_numpy(dtype=float)
+            if not (np.isfinite(a).all() and np.isfinite(b).all()):
+                raise AssertionError(f"Non-finite feature in {ds_name}.{col}")
             max_abs = float(np.max(np.abs(a - b)))
             corr = float(np.corrcoef(a, b)[0, 1]) if (np.std(a) > 0 and np.std(b) > 0) else 1.0
             stat_parts.append(f"{col}: max|d|={max_abs:.2e}, r={corr:.6f}")
