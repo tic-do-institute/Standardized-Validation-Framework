@@ -5,7 +5,7 @@ Module 01: OpenNeuro BIDS Input Discovery and Integrity Validation.
   - Verifies local presence of the 5 OpenNeuro BIDS dataset directories.
   - Validates Fp1 channel availability across standalone EEG subjects in BIDS channels.tsv.
   - Validates ds008104 direct-binary (.fdt + channels.tsv + events.tsv) file availability
-    for all 80 included participants.
+    for all 81 included participants.
   - Validates ds006040 desc-anc0qrsrm EEGLAB .set file count (84 candidate runs).
   - Writes manifests/bids_validation_report.csv.
 """

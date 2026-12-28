@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Module 10: Unified Publication Figure Generator (600 dpi, v2.1.2-rsos)
+Module 10: Unified Publication Figure Generator (600 dpi, v2.1.3-rsos)
   - Designed natively at A4 print width (~6.3 in) so all legends & labels render >= 7.8-9.0 pt
     (meeting Royal Society figure typography guidelines: 9 pt recommended, 7.5 pt floor).
   - Zero-overlap visual polish verified on all 5 figures:
@@ -132,15 +132,15 @@ def make_figure2(fig_dir: Path) -> Path:
     axB = fig.add_subplot(gs[0, 2:4])
     axC = fig.add_subplot(gs[1, 1:3])
 
-    axA.loglog(bs, chi_b, color="#1f77b4", lw=2.0, label=r"Absolute $\chi_b \sim b^{-2}$")
-    axA.loglog(bs, chi_b_norm, color="#ff7f0e", lw=2.0, ls="-.", label=r"Normalized $\chi_{b,\mathrm{norm}} \sim b^{-1}$")
+    axA.loglog(bs, chi_b, color="#1f77b4", lw=2.0, label=r"Absolute $\chi_b \propto b^{-2}$")
+    axA.loglog(bs, chi_b_norm, color="#ff7f0e", lw=2.0, ls="-.", label=r"Normalised $\chi_{b,\mathrm{norm}} \sim b^{-1}$")
     axA.loglog(bs, elas_b, color="#2ca02c", ls="--", lw=2.0, label=r"Elasticity $|E_b| \to 1$")
     axA.axhline(1.0, color="0.5", ls=":", lw=1.0)
-    axA.set_ylim(4e-8, 3.0)
+    axA.set_ylim(1e-9, 3.0)
     axA.set_xlabel(r"Internal constraint $b$")
     axA.set_ylabel("Sensitivity magnitude")
     axA.set_title("A. Internal Sensitivity Scales", loc="left", fontweight="bold")
-    axA.legend(frameon=False, loc="lower left", fontsize=8.3)
+    axA.legend(frameon=False, loc="lower left", fontsize=8.6, handlelength=1.8, labelspacing=0.35, borderpad=0.2)
 
     chi_h_lin = (1.0 / Fpp) / g0
     chi_h_log = (1.0 / (g0 * Fpp)) / g0
@@ -365,9 +365,10 @@ def make_figure4(primary_csv: Path, fig_dir: Path, table2_csv: Path | None = Non
 
         ax.set_title(title, loc="center", fontweight="bold", pad=9, fontsize=9.2)
         ax.set_xlim(-0.18, 0.16)
-        ax.set_xticks([-0.15, -0.05, 0.0, 0.05, 0.15])
-        ax.set_xticklabels(["\u22120.15", "\u22120.05", "0", "0.05", "0.15"], fontsize=8.4)
-        ax.grid(axis="x", ls=":", alpha=0.4)
+        ax.set_xticks([-0.15, 0.0, 0.15])
+        ax.set_xticklabels(["\u22120.15", "0", "0.15"], fontsize=8.6)
+        ax.set_xticks([-0.10, -0.05, 0.05, 0.10], minor=True)
+        ax.grid(axis="x", which="both", ls=":", alpha=0.4)
         ax.set_ylim(-0.55, 4.55)
 
     axes[0].set_yticks(y_pos)

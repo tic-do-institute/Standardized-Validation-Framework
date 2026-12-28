@@ -10,3 +10,4 @@ raw_work_smoke/
 *_subset.csv
 .DS_Store
 Thumbs.db
+results/figures/*.png

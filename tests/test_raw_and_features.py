@@ -1,10 +1,11 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-# Upstream Raw-Data Verification & End-to-End Raw-to-Master Smoke Suite (v2.1.2-rsos)
+# Upstream Raw-Data Verification & End-to-End Raw-to-Master Smoke Suite (v2.1.3-rsos)
 #   1. Algorithmic equivalence test: sampen_kdtree_exact vs reference sampen_pure (< 1e-14).
 #   2. Full 81-subject SI Table S10 ds008104 channel-order verification from raw BIDS channels.tsv
 #      (writes check CSV to raw_work_smoke/ so published results/supplementary/ is never overwritten).
-#   3. Full 65-subject / 7,008-trial ds003838 independent behavioral re-scoring from raw BIDS *_beh.tsv.
+#   3. Full 65-subject / 7,008-trial ds003838 independent behavioral re-scoring from raw BIDS *_beh.tsv
+#      plus EEG final-digit marker vs triggerCorrect final-bit verification from raw BIDS *_events.tsv.
 #   4. Isolated 5-dataset raw-to-master smoke test including ds008104 sub-211 polyphase check (<= 2e-5, float32 FIF precision).
 from __future__ import annotations
 
@@ -112,7 +113,7 @@ def test_ds003838_behavioral_rescoring(repo_root: Path, bids_root: Path, data_ro
     df38["subject_norm"] = df38["subject"].map(normalize_subject_id)
     bids38 = bids_root / "ds003838"
 
-    n_tot, n_ncorr_ok, n_part_ok, n_acc_ok = 0, 0, 0, 0
+    n_tot, n_ncorr_ok, n_part_ok, n_acc_ok, n_trig_ok = 0, 0, 0, 0, 0
     for s_id in sorted(df38["subject_norm"].unique()):
         bfiles = [
             p for p in (bids38 / f"sub-{s_id}").rglob("*task-memory_beh.tsv")
@@ -121,9 +122,43 @@ def test_ds003838_behavioral_rescoring(repo_root: Path, bids_root: Path, data_ro
         assert bfiles, f"Missing raw beh.tsv for ds003838 sub-{s_id}"
         bdf = pd.read_csv(bfiles[0], sep="\t", dtype=str)
         bdf["trial_int"] = pd.to_numeric(bdf["trial"], errors="raise").astype(int)
+
+        efiles = [
+            p for p in (bids38 / f"sub-{s_id}").rglob("*task-memory_events.tsv")
+            if "derivatives" not in str(p).lower() and p.parent.name.lower() == "eeg"
+        ]
+        assert efiles, f"Missing raw events.tsv for ds003838 sub-{s_id}"
+        edf = pd.read_csv(efiles[0], sep="\t", dtype=str)
+        label_col = next(
+            (c for c in ("value", "trial_type", "description", "marker")
+             if c in edf.columns and edf[c].fillna("").str.contains("(last)", regex=False).any()),
+            None,
+        )
+        if label_col is None:
+            label_col = next(
+                (c for c in edf.columns if edf[c].fillna("").str.contains("(last)", regex=False).any()),
+                None,
+            )
+        assert label_col is not None, f"Could not locate '(last)' EEG marker column in {efiles[0]}"
+
+        ev_rows = []
+        g_idx = 0
+        for m_name in edf[label_col].fillna("").astype(str):
+            if "(last)" in m_name:
+                g_idx += 1
+                if "memory" in m_name:
+                    ev_rows.append({
+                        "trial_index": g_idx,
+                        "eeg_last_digit_correct": 1 if "correct" in re.findall("[a-z]+", m_name.lower()) else 0,
+                    })
+        ev_df = pd.DataFrame(ev_rows)
+
         sub_m = df38[df38["subject_norm"] == s_id]
         m = pd.merge(sub_m, bdf, left_on="trial_index", right_on="trial_int", how="inner")
-        assert len(m) == len(sub_m), f"ds003838 sub-{s_id} merge mismatch: {len(m)} != {len(sub_m)}"
+        m = pd.merge(m, ev_df, on="trial_index", how="inner")
+        assert len(m) == len(sub_m), (
+            f"ds003838 sub-{s_id} merge mismatch: {len(m)} != {len(sub_m)} (ev_rows={len(ev_df)})"
+        )
 
         for _, r in m.iterrows():
             n_tot += 1
@@ -146,19 +181,23 @@ def test_ds003838_behavioral_rescoring(repo_root: Path, bids_root: Path, data_ro
                 n_part_ok += 1
             if abs(float(r["normalized_accuracy"]) - (ps_rep / float(cond))) < 1e-12:
                 n_acc_ok += 1
+            trig_bits = _parse_digit_tokens(r["triggerCorrect"])
+            if trig_bits and int(trig_bits[-1]) == int(r["eeg_last_digit_correct"]):
+                n_trig_ok += 1
 
-    assert n_tot == 7008 and n_ncorr_ok == 7008 and n_part_ok == 7008 and n_acc_ok == 7008, (
-        f"ds003838 rescoring mismatch: tot={n_tot}, NCorrect={n_ncorr_ok}, partial={n_part_ok}, acc={n_acc_ok}"
+    assert n_tot == 7008 and n_ncorr_ok == 7008 and n_part_ok == 7008 and n_acc_ok == 7008 and n_trig_ok == 7008, (
+        f"ds003838 rescoring mismatch: tot={n_tot}, NCorrect={n_ncorr_ok}, partial={n_part_ok}, acc={n_acc_ok}, trig={n_trig_ok}"
     )
     print(
-        f"  [PASS] ds003838 full independent behavioral re-scoring: "
-        f"NCorrect={n_ncorr_ok}/7008, partialScore={n_part_ok}/7008, norm_acc={n_acc_ok}/7008"
+        f"  [PASS] ds003838 full independent behavioral & EEG-marker audit: "
+        f"NCorrect={n_ncorr_ok}/7008, partialScore={n_part_ok}/7008, norm_acc={n_acc_ok}/7008, "
+        f"EEG_last_marker==triggerCorrect_last_bit={n_trig_ok}/7008"
     )
 
 
 def run_raw_smoke_verification(repo_root: Path, bids_root: Path, data_root: Path, workers: int = 4) -> None:
     print("=" * 84)
-    print(" UPSTREAM VERIFICATION & 5-DATASET RAW-TO-MASTER SMOKE TEST (v2.1.2-rsos)")
+    print(" UPSTREAM VERIFICATION & 5-DATASET RAW-TO-MASTER SMOKE TEST (v2.1.3-rsos)")
     print("=" * 84)
 
     smoke_work = repo_root / "raw_work_smoke"

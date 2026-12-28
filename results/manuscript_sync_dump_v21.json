@@ -2,7 +2,7 @@
   "Table_2": [
     {
       "dataset": "ds003655",
-      "paradigm": "Visual VWM (Primary)",
+      "paradigm": "Verbal WM (Primary)",
       "n_subjects": 156,
       "n_epochs": 18719,
       "ep_per_subj_median": 120.0,

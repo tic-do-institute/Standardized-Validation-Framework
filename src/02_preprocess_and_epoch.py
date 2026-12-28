@@ -440,15 +440,20 @@ def preprocess_and_epoch_ds008104(
         if len(ch_names) == 64 and ref_64_chs is None:
             ref_64_chs = list(ch_names)
 
-        s10_rows.append({
+        row_s10 = {
             "subject": f"sub-{s_id}",
             "raw_n_channels": len(ch_names),
             "pure_eeg_n_channels": len(pure_64),
             "dropped_non_eeg": ",".join(exg_chs),
             "exact_64ch_order_match": bool(ref_64_chs is not None and pure_64 == ref_64_chs),
-        })
+            "master_epochs": 0,
+        }
+        s10_rows.append(row_s10)
 
         if out_epo.exists() and not overwrite:
+            eps_exist = mne.read_epochs(out_epo, preload=False, verbose="ERROR")
+            row_s10["master_epochs"] = int(len(eps_exist))
+            del eps_exist
             continue
 
         # Direct 32-bit float Fortran-order binary read (bypasses corrupted OpenNeuro .set headers)
@@ -518,6 +523,7 @@ def preprocess_and_epoch_ds008104(
             )
             epochs.metadata = pd.DataFrame(meta_rows)
             epochs.save(out_epo, overwrite=True, verbose=False)
+            row_s10["master_epochs"] = int(len(epochs))
             print(f"  [ds008104] sub-{s_id}: saved {len(epochs)} epochs (raw_ch={n_ch}, pure_eeg={len(pure_64)})")
         del data, raw, raw_clean
         gc.collect()

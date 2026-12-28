@@ -2,7 +2,7 @@
   "datasets": {
     "ds003655": {
       "role": "primary_inferential",
-      "paradigm": "Visual VWM (Primary)",
+      "paradigm": "Verbal WM (Primary)",
       "openneuro_version": "v1.0.2",
       "doi": "10.18112/openneuro.ds003655.v1.0.2",
       "expected_subjects": 156,

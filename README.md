@@ -7,7 +7,7 @@
 
 This repository provides the single, consolidated computational pipeline supporting the manuscript and its Supplementary Information (Main Tables 2-4, Supplementary Tables S2-S10, Main Figures 1-4, and Supplementary Figure S1).
 
-Earlier developmental and pre-revision releases are preserved in the Git history (tagged `pre-rsos-v1.0`, `v2.0.0-rsos`, `v2.1.0-rsos`, and `v2.1.1-rsos`). The current `main` branch (`v2.1.2-rsos`) is the authoritative implementation corresponding 1-to-1 to the manuscript.
+Earlier developmental and pre-revision releases are preserved in the Git history (tagged `pre-rsos-v1.0`, `v2.0.0-rsos`, `v2.1.0-rsos`, `v2.1.1-rsos`, and `v2.1.2-rsos`). The current `main` branch (`v2.1.3-rsos`) is the authoritative implementation corresponding 1-to-1 to the manuscript.
 
 ---
 
@@ -42,7 +42,7 @@ Standardized-Validation-Framework/
 ├── results/
 │   ├── primary/         # Main Tables 2-4 CSVs
 │   ├── supplementary/   # SI Tables S2-S10 & ds008104 subset sensitivity CSVs
-│   ├── figures/         # 600 dpi Figures 1-4 and Figure S1
+│   ├── figures/         # Regenerated on demand by reproduce_all.py (rendered PNGs omitted from release archive)
 │   └── manuscript_sync_dump_v21.json
 └── tests/
     ├── test_expected_outputs.py   # 3-tier numerical regression & algorithm unit-test suite
@@ -58,9 +58,14 @@ Standardized-Validation-Framework/
 Reproduces all statistical tables (Main Tables 2-4, SI Tables S2-S9, `ds008104` 74-subject native subset sensitivity), all 600 dpi publication figures (Figures 1-4 and Figure S1), and executes the 3-tier numerical regression suite directly from the bundled epoch-level feature tables in `derived_data/` (no raw EEG download required):
 
 ```bash
-pip install -r requirements.txt
+# Recommended: exact verified pinned environment
+pip install -r requirements-lock.txt
+# Or minimal dependency specification (includes fooof==1.1.1 and scikit-learn for FastICA):
+# pip install -r requirements.txt
 python reproduce_all.py --mode from-derived --run-tests
 ```
+
+To avoid duplicate deposition of rendered manuscript figures in a public repository, `results/figures/*.png` are excluded from the `v2.1.3-rsos` release archive and regenerated deterministically when running `reproduce_all.py` or `src/10_generate_all_figures.py`.
 
 *Note:* Figure 4 (`src/10_generate_all_figures.py`) strictly reads the computed `results/primary/table3_primary_rs_lmm_15tests.csv` and `table2_dataset_specs_and_fit_quality.csv` and raises `FileNotFoundError` if absent (no hardcoded fallback values). All SHA-256 checksums in `manifests/data_versions.csv` are computed on LF (`\n`) line-ending CSV files (enforced cross-platform via `.gitattributes`).
 
@@ -97,4 +102,4 @@ python tests/test_raw_and_features.py --bids-root /path/to/Openneuro --data-root
 
 ## License
 
-Code is released under the MIT License (`LICENSE`). Underlying EEG datasets remain governed by their respective OpenNeuro licenses (CC0 / PDDL).
+Code, scripts, manifests, and derived feature tables in this repository are released under the MIT License (`LICENSE`), matching the Data Accessibility statement in the manuscript. Underlying raw human EEG datasets remain governed by their respective OpenNeuro licenses (CC0 / PDDL).

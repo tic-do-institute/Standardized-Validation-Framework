@@ -6,7 +6,7 @@ Authoritative Single-Entry Reproduction Script for:
 
 Execution modes:
   --mode from-derived (default):
-      Reproduces Main Tables 2-4, SI Tables S2-S9, ds008104 73-subject QC check,
+      Reproduces Main Tables 2-4, SI Tables S2-S9, ds008104 74-subject native subset QC check,
       and Publication Figures 1-4 & S1 from the 5 locked epoch-level derived CSVs.
   --mode from-raw:
       End-to-end reproduction starting from raw OpenNeuro BIDS EEG datasets (Modules 01-04),

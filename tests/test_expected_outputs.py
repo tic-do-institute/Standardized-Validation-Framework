@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Three-Tier Numerical Regression & Unit-Test Suite (v2.1.0-rsos)
+Three-Tier Numerical Regression & Unit-Test Suite (v2.1.3-rsos)
 """
 from __future__ import annotations
 
@@ -69,6 +69,8 @@ def run_all_tests(repo_root: Path) -> None:
 
     df_t2 = pd.read_csv(res_prim / "table2_dataset_specs_and_fit_quality.csv")
     check(len(df_t2) == 5, f"Table 2 has 5 dataset rows (got {len(df_t2)})")
+    p36 = str(df_t2.loc[df_t2["dataset"] == "ds003655", "paradigm"].iloc[0])
+    check(p36 == "Verbal WM (Primary)", f"ds003655 paradigm == 'Verbal WM (Primary)' (got {p36!r})")
     check(int(df_t2["n_subjects"].sum()) == 376, f"Total subjects == 376 (got {int(df_t2['n_subjects'].sum())})")
     check(int(df_t2["n_epochs"].sum()) == 53391, f"Total epochs == 53,391 (got {int(df_t2['n_epochs'].sum())})")
     for _, r in df_t2.iterrows():

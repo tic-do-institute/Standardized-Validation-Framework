@@ -1,5 +1,5 @@
 dataset,paradigm,openneuro_version,doi,derived_csv_filename,derived_csv_sha256,derived_csv_bytes
-ds003655,Visual VWM (Primary),v1.0.2,10.18112/openneuro.ds003655.v1.0.2,ds003655_locked_master_with_fit_quality.csv,f30e0016ec03aea5a2bd172844e2b5f8475ce54adacff6a6003dcbf74d3eef6e,1988833
+ds003655,Verbal WM (Primary),v1.0.2,10.18112/openneuro.ds003655.v1.0.2,ds003655_locked_master_with_fit_quality.csv,f30e0016ec03aea5a2bd172844e2b5f8475ce54adacff6a6003dcbf74d3eef6e,1988833
 ds003838,Auditory Digit Span,v1.0.6,10.18112/openneuro.ds003838.v1.0.6,ds003838_locked_master_with_fit_quality.csv,fc0a55d142715b55126a12ea2c9687b318c083a99f1c8714f401223a44affcf0,825733
 ds005095,Sternberg (3-15),v1.0.2,10.18112/openneuro.ds005095.v1.0.2,ds005095_locked_master_with_fit_quality.csv,ec5cfcc4aa7eb9e2f5a0bf51c4d2011fe14e3c6e94a6c33f5fe8f683008ded4f,1005849
 ds006040,EEG-fMRI gradCPT,v1.0.2,10.18112/openneuro.ds006040.v1.0.2,step11_3_01b_ds006040_73run_cropfirst_epochs.csv,fdc35846ce77e34b724094f52b6775a8a132936c5191945e6cb2f9600fa4d4bb,656708

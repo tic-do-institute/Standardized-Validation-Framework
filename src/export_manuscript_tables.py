@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Single-Pass Manuscript & SI Synchronization Dump (v2.1.0-rsos)
+Single-Pass Manuscript & SI Synchronization Dump (v2.1.3-rsos)
 """
 from __future__ import annotations
 
